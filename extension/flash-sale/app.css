@@ -96,6 +96,25 @@ html.embedded .tabs { display: none; }
   margin-bottom: 0;
   padding: 0;
 }
+/* Chi tiết 1 Flash Sale: tự cuộn trong khung riêng (panel cha chặn overflow nên trước đây không lăn chuột được) */
+#tab-list #fsDetail:not(.hidden) {
+  flex: 1.4;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: 8px 0 0;
+}
+#tab-list #fsDetail > .table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* Khung bảng danh sách Flash Sale chính là .table-wrap: phải cuộn được (luật trên đã chặn overflow) */
+#fsList > .card.table-wrap {
+  display: block;
+  overflow: auto;
+}
 
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }

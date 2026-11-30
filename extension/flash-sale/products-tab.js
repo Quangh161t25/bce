@@ -123,6 +123,14 @@ function filtered() {
     if (stock === 'out' && s > 0) return false;
     if (stock === 'low' && !(s > 0 && s <= 10)) return false;
     if (stock === 'in' && s <= 0) return false;
+    // Lọc có / không có video: chỉ biết sau khi đã đọc ảnh/video của SP (chưa đọc thì tạm ẩn, tool đang đọc dần)
+    const vf = $('#pfVideo')?.value;
+    if (vf) {
+      const md = mediaCache.get(p.itemId);
+      if (!md) return false;
+      const has = Array.isArray(md.videos) && md.videos.length > 0;
+      if ((vf === 'yes' && !has) || (vf === 'no' && has)) return false;
+    }
     return true;
   });
 
@@ -1457,6 +1465,30 @@ async function loadMediaCache() {
   } catch (e) { /* bỏ qua */ }
 }
 
+// Đọc video của mọi SP còn thiếu (khi bật lọc video), hiện tiến độ, vẽ lại dần
+let videoScanRunning = false;
+async function ensureMediaForVideoFilter() {
+  if (videoScanRunning || !$('#pfVideo')?.value) return;
+  const missing = state.all.filter((p) => !mediaCache.has(p.itemId) && !mediaErrors.has(p.itemId));
+  if (!missing.length) return;
+  videoScanRunning = true;
+  const progress = $('#pProgress');
+  try {
+    for (let i = 0; i < missing.length; i++) {
+      if (!$('#pfVideo').value) break; // bỏ lọc thì dừng
+      if (progress) progress.textContent = `Đang đọc video ${i + 1}/${missing.length} sản phẩm…`;
+      try { await getMedia(missing[i].itemId); } catch (e) { mediaErrors.set(missing[i].itemId, e.message); }
+      if (i % 10 === 9) { persistMedia(); render(); }
+      await sleep(250);
+    }
+  } finally {
+    persistMedia();
+    if (progress) progress.textContent = '';
+    videoScanRunning = false;
+    render();
+  }
+}
+
 function persistMedia() {
   chrome.storage.local.set({ [MEDIA_KEY]: Object.fromEntries(mediaCache) }).catch(() => {});
 }
@@ -2724,6 +2756,7 @@ ${label}
     if (e.key === 'Escape') $('#pMedia').classList.add('hidden');
   });
 
+  if ($('#pfVideo')) $('#pfVideo').onchange = () => { state.page = 1; render(); ensureMediaForVideoFilter(); };
   for (const id of ['#pfStatus', '#pfStock', '#pfSort']) {
     $(id).onchange = () => { state.page = 1; render(); };
   }
