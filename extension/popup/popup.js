@@ -5861,7 +5861,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       "qwen/qwen3.7-max:free",
       "qwen/qwen3.7-plus:free",
       "qwen/qwen3.6-plus:free",
-      "minimax/minimax-m2.7-highspeed:free"
+      "minimax/minimax-m2.7-highspeed"
   ];
   let xkiroConfigState = {
       apiKey: "sk-xt-27e56ff5d3d864c86e4993e85cf95f1695698217d913faf3",
@@ -9183,7 +9183,7 @@ async function callXkiroDeepseek(promptText) {
     "qwen/qwen3.7-max:free",
     "qwen/qwen3.7-plus:free",
     "qwen/qwen3.6-plus:free",
-    "minimax/minimax-m2.7-highspeed:free"
+    "minimax/minimax-m2.7-highspeed"
   ];
   const modelsToTry = [...new Set(fallbackList)];
 

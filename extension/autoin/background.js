@@ -70,6 +70,7 @@ const ALLOW = [
   "/api/v3/logistics/get_sd_job",
   "/api/v3/order/get_one_order",
   "/api/v3/logistics/download_sd_job_filelink",
+  "/api/v4/accounting/pc/seller_income/income_detail/get_order_income_components",
 ];
 
 // ---------- ÂM THANH & THÔNG BÁO GÓC MÀN HÌNH ----------
@@ -147,15 +148,22 @@ async function getTelegramConfig() {
     "tcdd-tele-token",
     "tcdd-tele-chat",
     "tcdd-tele-order",
+    "tcdd-tele-order-new",
+    "tcdd-tele-order-confirm",
+    "tcdd-tele-order-print",
     "tcdd-tele-error",
     "tcdd-tele-report",
     "tcdd-tele-wameli",
   ]);
+  const legacyOrder = cfg["tcdd-tele-order"] !== "0";
   return {
     enabled: cfg["tcdd-tele-on"] !== "0", // Mặc định BẬT
     token: (cfg["tcdd-tele-token"] || DEFAULT_TELE_TOKEN).trim(),
     chatId: (cfg["tcdd-tele-chat"] || DEFAULT_TELE_CHAT).trim(),
-    notifyOrder: cfg["tcdd-tele-order"] !== "0",
+    notifyOrder: legacyOrder,
+    notifyOrderNew: cfg["tcdd-tele-order-new"] !== undefined ? cfg["tcdd-tele-order-new"] !== "0" : legacyOrder,
+    notifyOrderConfirm: cfg["tcdd-tele-order-confirm"] !== undefined ? cfg["tcdd-tele-order-confirm"] !== "0" : legacyOrder,
+    notifyOrderPrint: cfg["tcdd-tele-order-print"] !== undefined ? cfg["tcdd-tele-order-print"] !== "0" : legacyOrder,
     notifyError: cfg["tcdd-tele-error"] !== "0",
     notifyReport: cfg["tcdd-tele-report"] !== "0",
     notifyWameli: cfg["tcdd-tele-wameli"] !== "0",
@@ -349,6 +357,7 @@ async function handleUnshippedOrdersQuery(chatId) {
     const shopCode = String(store["tcdd-shop-code"] || store.maGian || store.dhHoanTextValue || "").trim().toUpperCase();
     await resolveTelegramSkus([...choXuLyCards, ...daXuLyCards], shopCode);
     await attachWmlTimes([...choXuLyCards, ...daXuLyCards]);
+    await attachOrderProfit([...choXuLyCards, ...daXuLyCards]);
     const msg = formatUnshippedTelegram(choXuLyCards, daXuLyCards, shopCode, choXuLyIdx.list.length, daXuLyIdx.list.length);
 
     // Tạo các nút Inline Keyboard
@@ -453,12 +462,35 @@ async function handlePrintSingleOrderWameliFromTelegram(targetSn, chatId, opts =
       const addrOf = () => addrs.find((ad) => ad.address_id === pickId) || addrs[0];
       const ad = addrOf();
 
+      // Lấy khung giờ lấy hàng nếu có
+      let slotValue = undefined;
+      try {
+        const slotsData = await bgApi("/api/v3/shipment/mass_ship/get_pickup_time_slots", {
+          package_numbers: [targetRow.package_number],
+          channel_id: targetRow.channel_id,
+          address_id: ad.address_id,
+        });
+        const storeSkipSun = await chrome.storage.local.get(["tcdd-skip-sunday"]);
+        const autoSkipSunday = storeSkipSun["tcdd-skip-sunday"] !== "0";
+        let slot = (slotsData.time_slots || [])[0];
+        if (autoSkipSunday && slot && new Date(slot.value * 1000).getDay() === 0) {
+          const nonSun = (slotsData.time_slots || []).find((s) => new Date(s.value * 1000).getDay() !== 0);
+          if (nonSun) slot = nonSun;
+        }
+        if (slot) slotValue = slot.value;
+      } catch (_) {}
+
       await bgApi("/api/v3/shipment/batch_init_orders", {
         group_list: [{
+          group_shipment_id: 0,
           primary_package_number: targetRow.package_number,
-          pickup: { address_id: ad.address_id },
+          package_list: [{ order_id: targetRow.order_id, package_number: targetRow.package_number }],
         }],
         channel_id: targetRow.channel_id,
+        pickup_address_id: ad.address_id,
+        ...(slotValue ? { pickup_time: slotValue } : {}),
+        shipping_mode: "pickup",
+        remark: "",
         ...shop,
       });
 
@@ -563,12 +595,21 @@ async function sendTelegramDailySummary(chatId) {
     const printed = stats.printed.reduce((n, p) => n + (p.sns?.length || 1), 0);
     const errorCount = stats.errors.length;
 
+    const confirmedWithProfit = (stats.confirmed || []).filter((x) => x.profit != null);
+    const totalProfit = confirmedWithProfit.reduce((n, p) => n + (Number(p.profit) || 0), 0);
+    const totalRevenue = (stats.confirmed || []).filter((x) => x.revenue != null).reduce((n, p) => n + (Number(p.revenue) || 0), 0);
+
     let reportText = `📊 <b>BÁO CÁO VẬN HÀNH TRONG NGÀY</b>\n` +
       `📅 Ngày: <b>${today}</b>\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `📦 Tổng đơn tiếp nhận: <b>${total} đơn</b>\n` +
-      `🖨 Đã in phiếu: <b>${printed} đơn</b>\n` +
-      `☁️ Lô nạp Wameli: <b>${stats.wameli.length} lượt</b>\n`;
+      `🖨 Đã in phiếu: <b>${printed} đơn</b>\n`;
+    if (totalProfit !== 0 || totalRevenue !== 0) {
+      const pSign = totalProfit > 0 ? "+" : "";
+      reportText += `💰 Lợi nhuận ước tính: <b>${pSign}${teleMoney(totalProfit)}</b>` +
+        (totalRevenue > 0 ? ` · Doanh thu: <b>${teleMoney(totalRevenue)}</b>` : "") + `\n`;
+    }
+    reportText += `☁️ Lô nạp Wameli: <b>${stats.wameli.length} lượt</b>\n`;
     for (const w of stats.wameli) {
       reportText += `   • Khung ${teleEsc(w.slot)} (${teleEsc(w.warehouse || "HN")}): ${w.count || w.sns?.length || 0} đơn (${teleEsc(w.base)})\n`;
     }
@@ -769,6 +810,181 @@ async function attachWmlTimes(rows) {
   } catch (e) { /* bỏ qua */ }
 }
 
+function teleMoney(v) {
+  if (v == null || !Number.isFinite(Number(v))) return "0 ₫";
+  return Math.round(Number(v)).toLocaleString("vi-VN") + " ₫";
+}
+
+function parseDsSpPrices(values) {
+  if (!Array.isArray(values) || !values.length) return new Map();
+  const head = (values[0] || []).map((v) => String(v).trim().toLowerCase());
+  const idCol = head.findIndex((v) => ["id_sp_con", "id_sp_ct"].includes(v));
+  const priceCol = head.indexOf("gia_ban");
+  const actualIdCol = idCol >= 0 ? idCol : 0;
+  const actualPriceCol = priceCol >= 0 ? priceCol : 4;
+  const result = new Map();
+  for (const row of values.slice(1)) {
+    const key = String(row[actualIdCol] || "").trim().toUpperCase();
+    const raw = String(row[actualPriceCol] ?? "").trim();
+    if (!key || !raw) continue;
+    let amount = raw.replace(/[^\d,.-]/g, "");
+    if (/^-?\d{1,3}([.,]\d{3})+$/.test(amount)) amount = amount.replace(/[.,]/g, "");
+    else if (amount.includes(",") && amount.includes(".")) {
+      const decimal = amount.lastIndexOf(",") > amount.lastIndexOf(".") ? "," : ".";
+      amount = amount.replace(decimal === "," ? /\./g : /,/g, "").replace(",", ".");
+    } else amount = amount.replace(",", ".");
+    const val = typeof row[actualPriceCol] === "number" ? row[actualPriceCol] : Number(amount);
+    if (!Number.isFinite(val) || val < 0) continue;
+    for (const k of new Set([key, key.slice(0, 10)])) {
+      if (!result.has(k)) result.set(k, val);
+    }
+  }
+  return result;
+}
+
+let autoinPriceTask = null, autoinPriceAt = 0;
+async function getAutoinPrices(force = false) {
+  if (force || !autoinPriceTask || Date.now() - autoinPriceAt > 300000) {
+    autoinPriceAt = Date.now();
+    autoinPriceTask = (async () => {
+      try {
+        const [token, sheetId] = await Promise.all([getGoogleAccessToken(), getSpreadsheetId()]);
+        const values = await fetchSheetValues("DS_SP!A:G", token, 30000, sheetId);
+        return parseDsSpPrices(values);
+      } catch (e) {
+        console.warn("Không đọc được giá DS_SP cho Telegram:", e.message);
+        return new Map();
+      }
+    })();
+  }
+  return autoinPriceTask;
+}
+
+function extractEscrowAmount(data) {
+  if (!data) return null;
+  const breakdown = data?.seller_income_breakdown?.breakdown || data?.breakdown || [];
+  const queue = Array.isArray(breakdown) ? [...breakdown] : [];
+  while (queue.length > 0) {
+    const item = queue.shift();
+    if (!item) continue;
+    if (item.field_name === "ESCROW_AMOUNT" && !item.hide_amount && item.amount != null) {
+      const amt = Number(item.amount);
+      return Number.isFinite(amt) ? Math.round(amt / 1000) / 100 : null;
+    }
+    if (Array.isArray(item.sub_breakdown)) {
+      queue.push(...item.sub_breakdown);
+    }
+  }
+  return null;
+}
+
+async function attachOrderProfit(rows) {
+  if (!Array.isArray(rows) || !rows.length) return;
+  try {
+    const store = await chrome.storage.local.get("qlsp_fin_cache");
+    const finCache = store?.qlsp_fin_cache || {};
+
+    let prices = null;
+    const needFetchRows = [];
+
+    for (const r of rows) {
+      const key = String(r.order_id || "");
+      let hit = finCache[key];
+      if (!hit && r.order_sn) {
+        hit = Object.values(finCache).find((x) => x && x.orderSn === r.order_sn);
+      }
+      if (hit && (hit.profit != null || hit.revenue != null)) {
+        r.revenue = hit.revenue;
+        r.capital = hit.capital;
+        r.profit = hit.profit;
+      } else {
+        needFetchRows.push(r);
+      }
+    }
+
+    if (needFetchRows.length > 0) {
+      prices = await getAutoinPrices();
+      const newCacheEntries = {};
+
+      for (const r of needFetchRows) {
+        // 1. Tính giá vốn (capital)
+        let capital = null;
+        const items = r.itemRows || [];
+        if (items.length > 0) {
+          let allHaveCost = true;
+          let sumCost = 0;
+          for (const it of items) {
+            const sku1 = String(it.modelSku || "").trim().toUpperCase();
+            const sku2 = String(it.itemSku || "").trim().toUpperCase();
+            const unit = prices.get(sku1) ?? prices.get(sku1.slice(0, 10)) ?? (sku2 ? (prices.get(sku2) ?? prices.get(sku2.slice(0, 10))) : null);
+            const qty = Number(it.qty) || 1;
+            if (unit != null) {
+              sumCost += unit * qty;
+            } else {
+              allHaveCost = false;
+            }
+          }
+          if (allHaveCost) capital = sumCost;
+        }
+
+        // 2. Tìm doanh thu ước tính (ESCROW_AMOUNT)
+        let revenue = null;
+        if (r.order_id) {
+          try {
+            const incomeRes = await bgApi(
+              "/api/v4/accounting/pc/seller_income/income_detail/get_order_income_components",
+              { order_id: Number(r.order_id), components: [2, 3] },
+              "POST"
+            );
+            revenue = extractEscrowAmount(incomeRes);
+            if (revenue == null) {
+              const incomeRes2 = await bgApi(
+                "/api/v4/accounting/pc/seller_income/income_detail/get_order_income_components",
+                { order_id: Number(r.order_id), components: [1, 2, 3, 4, 5] },
+                "POST"
+              );
+              revenue = extractEscrowAmount(incomeRes2);
+            }
+          } catch (e) {
+            // Không gọi được API doanh thu Shopee
+          }
+        }
+
+        // Fallback: nếu chưa có ESCROW_AMOUNT nhưng có r.total
+        if (revenue == null && r.total != null && Number(r.total) > 0) {
+          revenue = Number(r.total);
+          r.isEstimatedRevenue = true;
+        }
+
+        r.capital = capital;
+        r.revenue = revenue;
+        if (revenue != null && capital != null) {
+          r.profit = revenue - capital;
+          if (r.order_id) {
+            newCacheEntries[String(r.order_id)] = {
+              ok: true,
+              orderId: String(r.order_id),
+              orderSn: r.order_sn,
+              revenue,
+              capital,
+              profit: r.profit,
+              at: Date.now()
+            };
+          }
+        }
+      }
+
+      if (Object.keys(newCacheEntries).length > 0) {
+        chrome.storage.local.set({
+          qlsp_fin_cache: { ...finCache, ...newCacheEntries }
+        }).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn("attachOrderProfit error:", err);
+  }
+}
+
 function formatTelegramOrderLines(r) {
   const products = (r.itemRows || []).map((it) => `${teleEsc(it.name)}\nSKU phân loại: <code>${teleEsc(it.modelSku || "Chưa tìm thấy SKU")}</code>`).join("\n");
   const lines = [`Mã đơn: <code>${teleEsc(r.order_sn)}</code>`];
@@ -780,6 +996,27 @@ function formatTelegramOrderLines(r) {
     else if (r.wmlSlot) lines.push(`⏰ Khung in: <b>${teleEsc(r.wmlSlot)}</b>`);
   } else lines.push("🖨️ Chưa in lên WML");
   lines.push(products || "Chưa có thông tin sản phẩm");
+
+  // Dòng Doanh thu, Giá vốn & Lợi nhuận
+  if (r.profit != null || r.revenue != null || r.capital != null) {
+    const finParts = [];
+    if (r.revenue != null) {
+      finParts.push(`Doanh thu: <b>${teleMoney(r.revenue)}</b>${r.isEstimatedRevenue ? " <i>(tổng đơn)</i>" : ""}`);
+    }
+    if (r.capital != null) {
+      finParts.push(`Vốn: <b>${teleMoney(r.capital)}</b>`);
+    }
+    if (r.profit != null) {
+      const sign = r.profit > 0 ? "+" : "";
+      finParts.push(`Lợi nhuận: <b>${sign}${teleMoney(r.profit)}</b>`);
+    } else if (r.capital == null) {
+      finParts.push(`<i>(Chưa đủ giá vốn DS_SP)</i>`);
+    }
+    lines.push(`💰 ` + finParts.join(" · "));
+  } else if (r.total != null && Number(r.total) > 0) {
+    lines.push(`💰 Tổng đơn: <b>${teleMoney(r.total)}</b>`);
+  }
+
   return lines.join("\n");
 }
 
@@ -798,33 +1035,99 @@ function formatUnshippedTelegram(pending, processed, shopCode, pendingCount, pro
   return blocks.join("\n\n");
 }
 
-async function recordConfirmed(r) {
-  const now = new Date();
-  const time = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
-  await updateDayStats(todayStr(), (day) => {
-    if (!day.confirmed.some((x) => x.order_sn === r.order_sn)) {
-      day.confirmed.push({ order_sn: r.order_sn, carrier: r.carrier || "", order_id: r.order_id, time });
-    }
-  });
+async function notifyNewOrdersTelegram(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  try {
+    const teleCfg = await getTelegramConfig();
+    if (!teleCfg.enabled || !teleCfg.notifyOrderNew) return;
 
-  // Bắn thông báo Telegram khi có đơn mới
-  const teleCfg = await getTelegramConfig();
-  if (teleCfg.enabled && teleCfg.notifyOrder) {
-    const store = await chrome.storage.local.get(["tcdd-shop-code", "maGian", "dhHoanTextValue"]);
+    const store = await chrome.storage.local.get(["tcdd_tele_notified_new", "tcdd-shop-code", "maGian", "dhHoanTextValue"]);
+    const seen = store.tcdd_tele_notified_new || {};
+    const fresh = list.filter((r) => r.order_sn && !seen[r.order_sn]);
+    if (!fresh.length) return;
+
     const shopCode = String(store["tcdd-shop-code"] || store.maGian || store.dhHoanTextValue || "").trim().toUpperCase();
-    await resolveTelegramSkus([r], shopCode);
-    await attachWmlTimes([r]);
-    const text = formatOrderTelegram(r, shopCode);
-    await sendTelegram(text);
+    const now = Date.now();
+    for (const r of fresh) seen[r.order_sn] = now;
+    const entries = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 200);
+    await chrome.storage.local.set({ tcdd_tele_notified_new: Object.fromEntries(entries) });
+
+    // Chạy ngầm không chặn luồng chính để không gây lag
+    (async () => {
+      try {
+        await resolveTelegramSkus(fresh, shopCode);
+        await attachOrderProfit(fresh);
+        for (const r of fresh) {
+          const text = `🔔 <b>[ĐƠN HÀNG MỚI] Gian ${teleEsc(shopCode || "Chưa đặt mã gian")}</b>\n\n${formatTelegramOrderLines(r)}`;
+          await sendTelegram(text);
+        }
+      } catch (e) {
+        console.warn("notifyNewOrdersTelegram error:", e);
+      }
+    })();
+  } catch (e) {
+    console.warn("notifyNewOrdersTelegram outer error:", e);
   }
 }
 
-async function recordPrinted(base, sns) {
+async function recordConfirmed(r) {
+  const now = new Date();
+  const time = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
+
+  const store = await chrome.storage.local.get(["tcdd-shop-code", "maGian", "dhHoanTextValue"]);
+  const shopCode = String(store["tcdd-shop-code"] || store.maGian || store.dhHoanTextValue || "").trim().toUpperCase();
+  await resolveTelegramSkus([r], shopCode);
+  await attachWmlTimes([r]);
+  await attachOrderProfit([r]);
+
+  await updateDayStats(todayStr(), (day) => {
+    const existing = day.confirmed.find((x) => x.order_sn === r.order_sn);
+    if (!existing) {
+      day.confirmed.push({
+        order_sn: r.order_sn,
+        carrier: r.carrier || "",
+        order_id: r.order_id,
+        time,
+        profit: r.profit != null ? r.profit : null,
+        revenue: r.revenue != null ? r.revenue : null,
+        capital: r.capital != null ? r.capital : null
+      });
+    } else {
+      if (r.profit != null) existing.profit = r.profit;
+      if (r.revenue != null) existing.revenue = r.revenue;
+      if (r.capital != null) existing.capital = r.capital;
+    }
+  });
+
+  // Bắn thông báo Telegram khi đã xác nhận đơn (chạy ngầm không lag)
+  const teleCfg = await getTelegramConfig();
+  if (teleCfg.enabled && teleCfg.notifyOrderConfirm) {
+    const text = `✅ <b>[ĐÃ XÁC NHẬN ĐƠN] Gian ${teleEsc(shopCode || "Chưa đặt mã gian")}</b>\n\n${formatTelegramOrderLines(r)}`;
+    sendTelegram(text).catch(() => {});
+  }
+}
+
+async function recordPrinted(base, sns, orders = []) {
   const now = new Date();
   const time = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
   await updateDayStats(todayStr(), (day) => {
     day.printed.push({ base, sns: sns || [], time });
   });
+
+  // Bắn thông báo Telegram khi đã in đơn thành công (chạy ngầm không lag)
+  const teleCfg = await getTelegramConfig();
+  if (teleCfg.enabled && teleCfg.notifyOrderPrint) {
+    const listStr = (sns || []).slice(0, 10).map((s) => `<code>${teleEsc(s)}</code>`).join(", ") +
+      ((sns || []).length > 10 ? ` (+${sns.length - 10} đơn)` : "");
+    const tns = (orders || []).map((o) => o.tn).filter(Boolean);
+    const tnStr = tns.length && tns.length <= 5 ? `\n• Mã vận đơn: <code>${tns.map(teleEsc).join(", ")}</code>` : "";
+    const text = `🖨️ <b>[TOPCARE] ĐÃ IN PHIẾU ĐƠN HÀNG</b>\n` +
+      `• Lô / File: <code>${teleEsc(base)}</code>\n` +
+      `• Số lượng: <b>${sns?.length || 0} đơn</b>\n` +
+      `• Mã đơn: ${listStr || "Không rõ"}${tnStr}\n` +
+      `⏰ Lúc: ${now.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`;
+    sendTelegram(text).catch(() => {});
+  }
 }
 
 async function recordWameli(base, slot, warehouse, count, sns) {
@@ -1760,6 +2063,7 @@ async function runAutoBackground() {
 
     const shop = { shop_id: idx.list[0].shop_id, region_id: idx.list[0].region_id };
     const list = (await bgFetchCards(idx.list)).map(toRow);
+    notifyNewOrdersTelegram(list);
 
     // Lấy danh sách kho & địa chỉ lấy hàng
     const w = await bgApi("/api/v3/product/get_shop_warehouse/", null, "GET");
@@ -1893,12 +2197,41 @@ async function runAutoBackground() {
           continue;
         }
 
+        // Lọc bỏ đơn có lợi nhuận lỗ (profit < 0): không tự động in lên WML
+        const printableOk = [];
+        for (const one of ok) {
+          const r = g.list.find((y) => y.package_number === one.primary_package_number);
+          if (r && r.profit != null && r.profit < 0) {
+            await bgLog(`⛔ ${r.order_sn}: Lợi nhuận lỗ (${teleMoney(r.profit)}) → Không tự động in lên WML`);
+            await notifyAndSound({
+              title: "TOPCARE ⛔ ĐƠN LỢI NHUẬN LỖ",
+              message: `Đơn ${r.order_sn} lỗ ${teleMoney(r.profit)} — đã bỏ qua tự động in lên WML!`,
+              sound: "error",
+              isError: true,
+            });
+            const teleCfg = await getTelegramConfig();
+            if (teleCfg.enabled) {
+              sendTelegram(
+                `⛔ <b>[BỎ QUA IN WML · ĐƠN LỢI NHUẬN LỖ]</b>\n` +
+                `• Mã đơn: <code>${teleEsc(r.order_sn)}</code>\n` +
+                (r.revenue != null ? `• Doanh thu: <b>${teleMoney(r.revenue)}</b>${r.isEstimatedRevenue ? " <i>(tổng đơn)</i>" : ""}\n` : "") +
+                (r.capital != null ? `• Vốn: <b>${teleMoney(r.capital)}</b>\n` : "") +
+                `• Lợi nhuận: <b>${teleMoney(r.profit)}</b>\n` +
+                `👉 Hệ thống <b>KHÔNG tự động in lên WML</b>. Vui lòng kiểm tra lại!`
+              ).catch(() => {});
+            }
+            continue;
+          }
+          printableOk.push(one);
+        }
+        if (!printableOk.length) continue;
+
         // Chờ mã vận đơn (tối đa ~30s)
         let ready = false;
         const tn = {};
         for (let i = 0; i < 15 && !ready; i++) {
           await new Promise((res) => setTimeout(res, 2000));
-          const st = await bgApi("/api/v3/shipment/batch_get_package_shipment_status", { group_list: ok, channel_id: g.channel_id, ...shop });
+          const st = await bgApi("/api/v3/shipment/batch_get_package_shipment_status", { group_list: printableOk, channel_id: g.channel_id, ...shop });
           if (st.success_num >= st.total_num) {
             ready = true;
             for (const x of st.group_status_list || []) {
@@ -1916,7 +2249,7 @@ async function runAutoBackground() {
 
         // In từng đơn một: mỗi đơn một phiếu, một file PDF/Excel và một lần nạp Wameli.
         // Đơn lỗi không chặn các đơn còn lại vì tất cả đã được xác nhận với Shopee.
-        for (const one of ok) {
+        for (const one of printableOk) {
           try {
             // Tạo phiếu in
             const job = await bgApi("/api/v3/logistics/create_sd_jobs", {
@@ -1952,7 +2285,7 @@ async function runAutoBackground() {
               const rec = { job_id: jb.job_id, sns, orders, at: Date.now(), base };
               recentJobs.unshift(rec);
               await writeJobs(recentJobs.slice(0, 30));
-              await recordPrinted(base, sns);
+              await recordPrinted(base, sns, orders);
 
               if (cfg["tcdd-autopdf"] !== "0") {
                 // Đợi Shopee tạo file PDF
@@ -2291,7 +2624,7 @@ async function processProcessedOrders(targetOrders = null, options = {}) {
           const rec = { job_id: jb.job_id, sns, orders, at: Date.now(), base, source };
           recentJobs.unshift(rec);
           await writeJobs(recentJobs.slice(0, 30));
-          await recordPrinted(base, sns);
+          await recordPrinted(base, sns, orders);
 
           // Tải PDF
           let pdfB64 = null;
@@ -2500,12 +2833,21 @@ async function triggerDailyReport(type = "17h") {
   // Gửi báo cáo tổng kết qua Telegram nếu được cấu hình
   const teleCfg = await getTelegramConfig();
   if (teleCfg.enabled && teleCfg.notifyReport) {
+    const confirmedWithProfit = (stats.confirmed || []).filter((x) => x.profit != null);
+    const totalProfit = confirmedWithProfit.reduce((n, p) => n + (Number(p.profit) || 0), 0);
+    const totalRevenue = (stats.confirmed || []).filter((x) => x.revenue != null).reduce((n, p) => n + (Number(p.revenue) || 0), 0);
+
     let reportText = `📊 <b>BÁO CÁO VẬN HÀNH TOPCARE (${type === "17h" ? "17:00 CHIỀU" : "08:00 SÁNG"})</b>\n` +
       `📅 Ngày: ${today}\n` +
       `------------------------------------\n` +
       `📦 Tổng đơn tiếp nhận: <b>${total} đơn</b>\n` +
-      `🖨 Đã in phiếu: <b>${printed} đơn</b>\n` +
-      `☁️ Lô nạp Wameli: <b>${stats.wameli.length} lượt</b>\n`;
+      `🖨 Đã in phiếu: <b>${printed} đơn</b>\n`;
+    if (totalProfit !== 0 || totalRevenue !== 0) {
+      const pSign = totalProfit > 0 ? "+" : "";
+      reportText += `💰 Lợi nhuận ước tính: <b>${pSign}${teleMoney(totalProfit)}</b>` +
+        (totalRevenue > 0 ? ` · Doanh thu: <b>${teleMoney(totalRevenue)}</b>` : "") + `\n`;
+    }
+    reportText += `☁️ Lô nạp Wameli: <b>${stats.wameli.length} lượt</b>\n`;
     for (const w of stats.wameli) {
       reportText += `   • Khung ${teleEsc(w.slot)} (${teleEsc(w.warehouse || "HN")}): ${w.count || w.sns?.length || 0} đơn (${teleEsc(w.base)})\n`;
     }
@@ -2870,12 +3212,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       const printed = stats.printed.reduce((n, p) => n + (p.sns?.length || 1), 0);
       const errorCount = stats.errors.length;
 
+      const confirmedWithProfit = (stats.confirmed || []).filter((x) => x.profit != null);
+      const totalProfit = confirmedWithProfit.reduce((n, p) => n + (Number(p.profit) || 0), 0);
+      const totalRevenue = (stats.confirmed || []).filter((x) => x.revenue != null).reduce((n, p) => n + (Number(p.revenue) || 0), 0);
+
       let reportText = `📊 <b>BÁO CÁO VẬN HÀNH TOPCARE</b>\n` +
         `📅 Ngày: ${msg.date || todayStr()}\n` +
         `------------------------------------\n` +
         `📦 Tổng đơn tiếp nhận: <b>${total} đơn</b>\n` +
-        `🖨 Đã in phiếu: <b>${printed} đơn</b>\n` +
-        `☁️ Lô nạp Wameli: <b>${stats.wameli.length} lượt</b>\n`;
+        `🖨 Đã in phiếu: <b>${printed} đơn</b>\n`;
+      if (totalProfit !== 0 || totalRevenue !== 0) {
+        const pSign = totalProfit > 0 ? "+" : "";
+        reportText += `💰 Lợi nhuận ước tính: <b>${pSign}${teleMoney(totalProfit)}</b>` +
+          (totalRevenue > 0 ? ` · Doanh thu: <b>${teleMoney(totalRevenue)}</b>` : "") + `\n`;
+      }
+      reportText += `☁️ Lô nạp Wameli: <b>${stats.wameli.length} lượt</b>\n`;
       for (const w of stats.wameli) {
         reportText += `   • Khung ${teleEsc(w.slot)} (${teleEsc(w.warehouse || "HN")}): ${w.count || w.sns?.length || 0} đơn (${teleEsc(w.base)})\n`;
       }

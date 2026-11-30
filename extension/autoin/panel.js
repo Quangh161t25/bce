@@ -1125,6 +1125,10 @@ async function reportMenu(dateStr) {
   const wameliBatches = stats.wameli.length;
   const errorCount = stats.errors.length;
 
+  const confirmedWithProfit = (stats.confirmed || []).filter((x) => x.profit != null);
+  const totalProfit = confirmedWithProfit.reduce((n, p) => n + (Number(p.profit) || 0), 0);
+  const totalRevenue = (stats.confirmed || []).filter((x) => x.revenue != null).reduce((n, p) => n + (Number(p.revenue) || 0), 0);
+
   const dObj = new Date(targetDate);
   const prevDateObj = new Date(dObj.getTime() - 86400000);
   const prevDateStr = todayStr(prevDateObj);
@@ -1162,6 +1166,12 @@ async function reportMenu(dateStr) {
         <div class="val">${errorCount}</div>
         <div class="lbl">❌ Đơn lỗi</div>
       </div>
+      ${(totalProfit !== 0 || totalRevenue !== 0) ? `
+      <div class="tc-stat-card green" style="background:#e8f5e9;border-color:#81c784;grid-column:1 / -1">
+        <div class="val" style="color:#2e7d32">${totalProfit > 0 ? "+" : ""}${Math.round(totalProfit).toLocaleString("vi-VN")} ₫</div>
+        <div class="lbl" style="color:#2e7d32">💰 Lợi nhuận ước tính ${totalRevenue > 0 ? `· Doanh thu: ${Math.round(totalRevenue).toLocaleString("vi-VN")} ₫` : ""}</div>
+      </div>
+      ` : ""}
     </div>
 
     <div style="margin:10px 0">
@@ -1235,6 +1245,10 @@ async function reportMenu(dateStr) {
     let text = `📊 BÁO CÁO VẬN HÀNH TOPCARE\n📅 Ngày: ${displayDate}\n------------------------------------\n`;
     text += `📦 Tổng đơn tiếp nhận: ${total} đơn\n`;
     text += `🖨 Đã in phiếu: ${printedCount} đơn\n`;
+    if (totalProfit !== 0 || totalRevenue !== 0) {
+      text += `💰 Lợi nhuận ước tính: ${totalProfit > 0 ? "+" : ""}${Math.round(totalProfit).toLocaleString("vi-VN")} ₫` +
+        (totalRevenue > 0 ? ` · Doanh thu: ${Math.round(totalRevenue).toLocaleString("vi-VN")} ₫` : "") + `\n`;
+    }
     text += `☁️ Lô nạp Wameli: ${wameliBatches} lượt\n`;
     for (const w of stats.wameli) {
       text += `   • ${w.time || ""}: Khung ${w.slot || ""} (${w.warehouse || "HN"}) - ${w.count || w.sns?.length || 0} đơn (${w.base || ""})\n`;
@@ -1286,10 +1300,17 @@ async function teleMenu() {
     "tcdd-tele-token",
     "tcdd-tele-chat",
     "tcdd-tele-order",
+    "tcdd-tele-order-new",
+    "tcdd-tele-order-confirm",
+    "tcdd-tele-order-print",
     "tcdd-tele-error",
     "tcdd-tele-report",
     "tcdd-tele-wameli",
   ]);
+  const legacyOrder = cfg["tcdd-tele-order"] !== "0";
+  const chkNew = cfg["tcdd-tele-order-new"] !== undefined ? cfg["tcdd-tele-order-new"] !== "0" : legacyOrder;
+  const chkConfirm = cfg["tcdd-tele-order-confirm"] !== undefined ? cfg["tcdd-tele-order-confirm"] !== "0" : legacyOrder;
+  const chkPrint = cfg["tcdd-tele-order-print"] !== undefined ? cfg["tcdd-tele-order-print"] !== "0" : legacyOrder;
 
   const mEl = document.createElement("div");
   mEl.className = "tc-modal";
@@ -1323,10 +1344,12 @@ async function teleMenu() {
       <div style="background:#f9f9f9;border:1px solid #eee;border-radius:6px;padding:8px">
         <b style="font-size:12px">Chọn các thông báo muốn nhận:</b>
         <div style="display:flex;flex-direction:column;gap:5px;margin-top:6px;font-size:12px">
-          <label><input type="checkbox" id="tc-tel-order" ${cfg["tcdd-tele-order"] !== "0" ? "checked" : ""}> 📦 Gửi khi có <b>Đơn hàng mới</b> (Gian, mã đơn, tên sản phẩm, SKU phân loại)</label>
+          <label><input type="checkbox" id="tc-tel-order-new" ${chkNew ? "checked" : ""}> 🔔 Gửi khi có <b>Đơn hàng mới</b> (Phát hiện ở Chưa xử lý · SP, SKU, lợi nhuận)</label>
+          <label><input type="checkbox" id="tc-tel-order-confirm" ${chkConfirm ? "checked" : ""}> ✅ Gửi khi <b>Xác nhận lấy hàng</b> thành công</label>
+          <label><input type="checkbox" id="tc-tel-order-print" ${chkPrint ? "checked" : ""}> 🖨️ Gửi khi <b>In phiếu giao hàng</b> thành công (Lô in, mã đơn, MVĐ)</label>
+          <label><input type="checkbox" id="tc-tel-wameli" ${cfg["tcdd-tele-wameli"] !== "0" ? "checked" : ""}> ☁️ Gửi khi <b>Nạp Wameli thành công</b> (Tên lô, khung giờ, số lượng)</label>
           <label><input type="checkbox" id="tc-tel-error" ${cfg["tcdd-tele-error"] !== "0" ? "checked" : ""}> 🚨 Gửi khi có <b>Đơn lỗi ❌</b> (Cảnh báo khẩn cấp để xử lý ngay trên điện thoại)</label>
           <label><input type="checkbox" id="tc-tel-report" ${cfg["tcdd-tele-report"] !== "0" ? "checked" : ""}> 📊 Tự động gửi <b>Báo cáo tổng kết lúc 17h & 8h sáng</b> vào nhóm</label>
-          <label><input type="checkbox" id="tc-tel-wameli" ${cfg["tcdd-tele-wameli"] !== "0" ? "checked" : ""}> ☁️ Gửi khi <b>Nạp Wameli thành công</b> (Tên lô, khung giờ, số lượng)</label>
         </div>
       </div>
     </div>
@@ -1346,7 +1369,9 @@ async function teleMenu() {
     "tcdd-tele-on": mEl.querySelector("#tc-tel-on").checked ? "1" : "0",
     "tcdd-tele-token": mEl.querySelector("#tc-tel-token").value.trim(),
     "tcdd-tele-chat": mEl.querySelector("#tc-tel-chat").value.trim(),
-    "tcdd-tele-order": mEl.querySelector("#tc-tel-order").checked ? "1" : "0",
+    "tcdd-tele-order-new": mEl.querySelector("#tc-tel-order-new").checked ? "1" : "0",
+    "tcdd-tele-order-confirm": mEl.querySelector("#tc-tel-order-confirm").checked ? "1" : "0",
+    "tcdd-tele-order-print": mEl.querySelector("#tc-tel-order-print").checked ? "1" : "0",
     "tcdd-tele-error": mEl.querySelector("#tc-tel-error").checked ? "1" : "0",
     "tcdd-tele-report": mEl.querySelector("#tc-tel-report").checked ? "1" : "0",
     "tcdd-tele-wameli": mEl.querySelector("#tc-tel-wameli").checked ? "1" : "0",
