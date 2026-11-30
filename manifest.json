@@ -309,6 +309,17 @@
         "extension/spy-lite/content.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://banhang.shopee.vn/*"
+      ],
+      "js": [
+        "extension/content/notif-sn.js",
+        "extension/content/bidding-sku.js",
+        "extension/content/discount-sku.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [

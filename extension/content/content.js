@@ -5411,6 +5411,19 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     return globalCaiDatPromise;
   }
 
+  // Dùng chung cho script khác (vd bidding-sku.js): copy tên + mở link KM (Cột I CAI_DAT) với tự tìm kiếm
+  window.__qlspOpenKm = async (productName) => {
+    if (productName) await copyTextToClipboard(productName);
+    const res = await new Promise((r) => chrome.storage.local.get(["maGian", "dhHoanTextValue", "tcdd-shop-code"], r));
+    const maGian = (res.maGian || res.dhHoanTextValue || "").trim();
+    const linkKm = await getLinkKmByMaGian(maGian);
+    if (!linkKm) { alert(`Không tìm thấy link KM cho mã gian "${maGian || '(chưa chọn)'}" tại Cột I (link_km) sheet CAI_DAT.`); return; }
+    chrome.storage.local.set({ autoClickEditKmTimestamp: Date.now(), autoSearchKmProductName: productName || "" });
+    let url = /^https?:\/\//.test(linkKm) ? linkKm : `https://${linkKm}`;
+    if (!url.includes("#auto_edit_km")) url = url.includes("#") ? url.replace("#", "#auto_edit_km=1&") : `${url}#auto_edit_km=1`;
+    chrome.runtime.sendMessage({ type: "QLSP_OPEN_TAB", url }, (r) => { if (chrome.runtime.lastError || !r || !r.ok) window.open(url, "_blank"); });
+  };
+
   async function getLinkKmByMaGian(maGian) {
     try {
       const rows = await getCaiDatDataList();
@@ -16223,7 +16236,7 @@ function renderUdCtFallbackBadge(badge, text, backgroundColor, color = "white") 
 }
 
 function updateUdCtDisplay() {
-  if (!isOrderListPage()) return;
+  if (!/\/portal\/sale\/order/.test(location.pathname)) return;
 
   if (!udCtRowsByMdh && !isFetchingUdCt) {
     fetchUdCtData();
@@ -18401,6 +18414,32 @@ async function extractProductDataAndSave() {
     }
   }
 
+  // Dự phòng không cần sheet/Google: tìm SP theo tên qua API Shopee (search_product_list) rồi khớp tên phân loại.
+  const apiSkuCache = new Map(); // tên SP → {models:[{name,sku}]} | 'loading' | null
+  const normName = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/[.……]+$/g, '').replace(/\s+/g, ' ').trim();
+  function apiSkuForVariation(parentName, varName) {
+    const key = normName(parentName);
+    const v = normName(varName);
+    if (!key || !v) return '';
+    const hit = apiSkuCache.get(key);
+    if (hit === undefined) {
+      apiSkuCache.set(key, 'loading');
+      const cds = (document.cookie.match(/SPC_CDS=([^;]+)/) || [])[1] || '';
+      fetch(`/api/v3/mpsku/list/search_product_list?SPC_CDS=${cds}&SPC_CDS_VER=2&page_number=1&page_size=24&search_type=name&keyword=${encodeURIComponent(key.slice(0, 80))}`, { credentials: 'include' })
+        .then((r) => r.json())
+        .then((j) => {
+          const list = (j && j.data && j.data.products) || [];
+          const p = list.find((x) => normName(x.name) === key) || list.find((x) => normName(x.name).startsWith(key)) || list[0];
+          apiSkuCache.set(key, p ? { models: (p.model_list || []).map((m) => ({ name: normName(m.name), sku: String(m.sku || '').trim() })) } : null);
+        })
+        .catch(() => apiSkuCache.set(key, null));
+      return '';
+    }
+    if (!hit || hit === 'loading') return '';
+    const m = hit.models.find((x) => x.name === v) || hit.models.find((x) => x.name && (v.startsWith(x.name) || x.name.startsWith(v)));
+    return (m && m.sku) || (hit.models.length === 1 ? hit.models[0].sku : '');
+  }
+
   function doInjectBadges() {
     // Dọn dẹp triệt để các badge thừa
     document.querySelectorAll('.injected-sku-ct, .injected-sku-info, .injected-sku-price-helper, .shopee-qlsp-sku-display').forEach(el => el.remove());
@@ -18455,7 +18494,10 @@ async function extractProductDataAndSave() {
         directSkuFromDom = mSku[1].trim();
       }
 
-      const sku = directSkuFromDom || findSkuForShopeeVariation(parentName, varName, autoShopeeSpCache, autoShopeeMaGian);
+      // SKU lấy từ Shopee bởi discount-sku.js (đúng theo sản phẩm) được ưu tiên hơn dò tên trong sheet
+      const apiSkuEl = mEl.querySelector('.qlsp-dsku[data-sku]');
+      const apiSku = apiSkuEl ? apiSkuEl.getAttribute('data-sku') : '';
+      const sku = directSkuFromDom || apiSku || findSkuForShopeeVariation(parentName, varName, autoShopeeSpCache, autoShopeeMaGian);
       if (!sku) return;
 
       const minPrice = findMinPriceForSku(sku, autoShopeeDsCache);
@@ -18559,14 +18601,26 @@ async function extractProductDataAndSave() {
     });
   }
 
+  // Nút "Nhãn KM: BẬT/TẮT" trong popup tab KM
+  let kmBadgeOn = true;
+  chrome.storage.local.get(['qlsp_km_badge_on'], (st) => { kmBadgeOn = st.qlsp_km_badge_on !== false; });
+  chrome.storage.onChanged.addListener((c, a) => {
+    if (a !== 'local' || !c.qlsp_km_badge_on) return;
+    kmBadgeOn = c.qlsp_km_badge_on.newValue !== false;
+    if (!kmBadgeOn) document.querySelectorAll('.ext-km-injected-sku').forEach((el) => el.remove());
+  });
+
   function autoInjectPromotionSkuBadges() {
     if (!window.location.href.includes('/portal/marketing/')) return;
+    if (!kmBadgeOn) { document.querySelectorAll('.ext-km-injected-sku').forEach((el) => el.remove()); return; }
 
     if (autoShopeeSpCache && autoShopeeSpCache.length > 1 && autoShopeeDsCache && autoShopeeDsCache.length > 1) {
       doInjectBadges();
       return;
     }
 
+    // Chưa có dữ liệu sheet vẫn hiện SKU (lấy qua API Shopee); sheet nạp xong thì bổ sung giá.
+    doInjectBadges();
     if (autoShopeeLoadingData) return;
     autoShopeeLoadingData = true;
 
@@ -18577,7 +18631,7 @@ async function extractProductDataAndSave() {
 
       try {
         if (!autoShopeeSpCache || autoShopeeSpCache.length <= 1) {
-          const fRes = await new Promise(resolve => chrome.runtime.sendMessage({ type: "FETCH_SP_SHOPEE" }, resolve));
+          const fRes = await new Promise(resolve => { const to = setTimeout(() => resolve(null), 15000); chrome.runtime.sendMessage({ type: "FETCH_SP_SHOPEE" }, (r) => { clearTimeout(to); void chrome.runtime.lastError; resolve(r); }); });
           if (fRes && fRes.ok && fRes.values && fRes.values.length > 1) {
             autoShopeeSpCache = fRes.values;
             chrome.storage.local.set({ sp_shopee_cache_data: fRes.values });
@@ -18585,7 +18639,7 @@ async function extractProductDataAndSave() {
         }
 
         if (!autoShopeeDsCache || autoShopeeDsCache.length <= 1) {
-          const dsRes = await new Promise(resolve => chrome.runtime.sendMessage({ type: "FETCH_DS_SP" }, resolve));
+          const dsRes = await new Promise(resolve => { const to = setTimeout(() => resolve(null), 15000); chrome.runtime.sendMessage({ type: "FETCH_DS_SP" }, (r) => { clearTimeout(to); void chrome.runtime.lastError; resolve(r); }); });
           if (dsRes && dsRes.ok && dsRes.values && dsRes.values.length > 1) {
             autoShopeeDsCache = dsRes.values;
             chrome.storage.local.set({ ds_sp_cache_data: dsRes.values });
