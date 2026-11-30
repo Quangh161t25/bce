@@ -76,7 +76,9 @@ export default function App() {
     // -------------------------------------------------------------------------
     const [currentTab, setCurrentTab] = useState(() => {
         try {
-            const fromUrl = new URLSearchParams(window.location.search).get('tab');
+            const qs = new URLSearchParams(window.location.search);
+            if (qs.get('tg') != null) return 'TINH_GIA'; // ?tg=z05/chảo → mở TÍNH GIÁ và tìm sẵn
+            const fromUrl = qs.get('tab');
             const allowed = ['DS_SP', 'TINH_GIA', 'SP_GIAM_GIA', 'WEB_SP', 'DH', 'CHO_LAY_HANG', 'AUTO_CHAT', 'THI_TRUONG'];
             if (fromUrl && allowed.includes(fromUrl)) return fromUrl;
             return localStorage.getItem(STORAGE_TAB_KEY) || 'DS_SP';
@@ -116,7 +118,13 @@ export default function App() {
     // -------------------------------------------------------------------------
     // Table Controls (Search, Sort, Pagination, Selection)
     // -------------------------------------------------------------------------
-    const [searchTerm, setSearchTerm] = useState('');
+    // Tìm sẵn từ thanh địa chỉ: ?tg=z05/chảo (TÍNH GIÁ) hoặc ?q=... (tab bất kỳ)
+    const [searchTerm, setSearchTerm] = useState(() => {
+        try {
+            const qs = new URLSearchParams(window.location.search);
+            return qs.get('tg') ?? qs.get('q') ?? '';
+        } catch (_) { return ''; }
+    });
     const [truongFilter, setTruongFilter] = useState('');
     const [storeFilter, setStoreFilter] = useState('');
     const [sortCol, setSortCol] = useState(null);

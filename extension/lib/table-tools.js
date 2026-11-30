@@ -14,7 +14,7 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    th.tt-th{position:relative}
+    /* không ép position: ô tiêu đề sticky vẫn dính khi cuộn (đã tự đặt relative nếu đang static) */
     th.tt-sortable{cursor:pointer;user-select:none}
     th.tt-sortable:hover{background-image:linear-gradient(rgba(79,70,229,.06),rgba(79,70,229,.06))}
     .tt-arrow{display:inline-block;margin-left:3px;font-size:10px;color:#94a3b8;font-weight:400;vertical-align:middle}
