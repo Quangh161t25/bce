@@ -435,7 +435,9 @@ async function callGemini(promptText) {
   if (!apiKey) {
     throw new Error('Chưa có Gemini API Key! Hãy mở mục "🤖 Cài đặt Gemini AI" ở trên để nhập và lưu API Key.');
   }
-  const model = $('#geminiModelSelect')?.value || 'gemini-2.0-flash';
+  // Ưu tiên model chọn ở tab Cài đặt (vd gemini-3.5-flash-lite); model cũ 2.0-flash đã bị Google ngừng
+  const { geminiModel } = await chrome.storage.local.get('geminiModel');
+  const model = geminiModel || $('#geminiModelSelect')?.value || 'gemini-2.5-flash';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const body = {
@@ -802,11 +804,15 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.textContent = 'Đang viết...';
     btn.disabled = true;
     try {
-      const prompt = `Bạn là chuyên gia SEO Shopee. Hãy viết lại 1 tiêu đề sản phẩm mới thật thu hút, chuẩn SEO Shopee cho sản phẩm: "${currentName}".
-YÊU CẦU:
-1. Độ dài tối đa 120 ký tự.
-2. Đầy đủ: [Loại sản phẩm] + [Thương hiệu/Đặc điểm chính] + [Công dụng/Lợi ích nổi bật].
-3. Chỉ trả về duy nhất 1 tiêu đề mới, không thêm lời chào hay ghi chú thừa.`;
+      const prompt = `Bạn là chuyên gia viết tên sản phẩm chuẩn SEO Shopee. Viết lại 1 TÊN SẢN PHẨM mới theo ĐÚNG công thức:
+[TỪ KHÓA CHÍNH] + [THƯƠNG HIỆU/MODEL] + [USP NỔI BẬT 1] + [USP NỔI BẬT 2] + [YẾU TỐ TẠO NIỀM TIN]
+Trong đó:
+- TỪ KHÓA CHÍNH: loại sản phẩm mà người mua hay tìm nhất (vd "Nồi Cơm Điện", "Miếng Lót Nồi Silicon"), đặt ĐẦU tên.
+- THƯƠNG HIỆU/MODEL: tên hãng + mã model nếu có (vd "Lock&Lock LK-8920", "Seka SK1040").
+- USP NỔI BẬT 1, 2: 2 điểm mạnh cụ thể nhất (dung tích, công suất, chất liệu, tính năng…), lấy từ tên và mô tả, KHÔNG bịa.
+- YẾU TỐ TẠO NIỀM TIN: vd "Chính Hãng", "Bảo Hành 12 Tháng", "Hàng Cao Cấp", "An Toàn Sức Khỏe" (chỉ dùng điều có trong thông tin sản phẩm).
+YÊU CẦU: viết hoa chữ cái đầu mỗi từ, các phần nối tự nhiên bằng dấu phẩy hoặc khoảng trắng (KHÔNG ghi dấu + hay ngoặc vuông), độ dài TỐI ĐA 120 KÝ TỰ, không markdown, không ngoặc kép, chỉ trả về DUY NHẤT 1 dòng tên sản phẩm.
+Tên hiện tại: "${currentName}"`;
       const res = await callGemini(prompt);
       if (res) {
         titleInp.value = res.replace(/["\n]/g, '').trim().substring(0, 120);
@@ -834,23 +840,55 @@ YÊU CẦU:
     btn.textContent = 'Đang viết...';
     btn.disabled = true;
     try {
-      const prompt = `Bạn là chuyên gia viết content marketing và SEO Shopee hàng đầu. Hãy viết lại bài mô tả sản phẩm này thật chi tiết, hấp dẫn và chuẩn SEO Shopee.
+      const prompt = `Bạn là chuyên gia viết content marketing và SEO Shopee hàng đầu. Hãy viết lại bài MÔ TẢ SẢN PHẨM theo ĐÚNG mẫu dưới đây (giữ nguyên tiêu đề các mục, thay phần trong [ ] bằng nội dung thật):
+
+[Từ khóa chính] + [Điểm bán hàng độc nhất – USP] + [Lợi ích sản phẩm] + [Đối tượng sử dụng]  (viết thành 1–2 câu mở đầu cuốn hút, không ghi dấu + hay ngoặc vuông)
+
+TÍNH NĂNG NỔI BẬT
+[USP 1]
+- [Tính năng] → [Giải thích] → [Lợi ích]
+[USP 2]
+- [Tính năng] → [Giải thích] → [Lợi ích]
+[USP 3]
+- [Tính năng] → [Giải thích] → [Lợi ích]
+
+THÔNG SỐ SẢN PHẨM
+- Tên sản phẩm:
+- Thương hiệu:
+- Model:
+- Chất liệu:
+- Kích thước:
+- Màu sắc:
+- Dung lượng/Công suất:
+- Tính năng:
+- Xuất xứ:
+- Bảo hành:
+
+ĐỐI TƯỢNG SỬ DỤNG
+- [Đối tượng 1]
+- [Đối tượng 2]
+- [Đối tượng 3]
+
+NHU CẦU / TÌNH HUỐNG SỬ DỤNG
+- [Nhu cầu 1]
+- [Nhu cầu 2]
+- [Nhu cầu 3]
+
+CAM KẾT & BẢO HÀNH
+- [...]
+- [...]
+- [...]
+
+[15 - 20 hashtag]
 
 YÊU CẦU BẮT BUỘC:
-1. ĐỘ DÀI: Khoảng 2500 đến 2700 ký tự (Đảm bảo độ dài từ 2500 - 2700 ký tự, không vượt quá 2900 ký tự vì Shopee giới hạn tối đa 3000 ký tự).
-2. HASHTAG: Ở CUỐI BÀI VIẾT, BẮT BUỘC THÊM TỪ 15 - 20 HASHTAG CHUẨN SEO liên quan đến sản phẩm (Định dạng: #hashtag1 #hashtag2 #hashtag3...).
-3. BỐ CỤC ĐẦY ĐỦ RÕ RÀNG:
-   - Đoạn giới thiệu cuốn hút về sản phẩm.
-   - Đặc điểm nổi bật & Lợi ích vượt trội khi sử dụng sản phẩm.
-   - Thông số kỹ thuật chi tiết.
-   - Hướng dẫn sử dụng & Mẹo bảo quản.
-   - Chính sách cam kết & Bảo hành đổi trả uy tín của shop.
-   - Danh sách hashtag ở cuối cùng.
-4. ĐỊNH DẠNG:
-   - Dùng icon emoji sinh động, chuyên nghiệp cho từng đầu mục.
-   - Giữ nguyên định dạng xuống dòng rõ ràng giữa các đoạn.
-   - TUYỆT ĐỐI KHÔNG DÙNG ký tự markdown in đậm như ** hoặc __ hoặc * (Shopee không hỗ trợ markdown).
-   - Chỉ trả về duy nhất nội dung bài mô tả.
+1. KHÔNG DÙNG ICON / EMOJI nào trong toàn bài (kể cả ⭐ 🌟 📌 ✅ 🛡️ …). Đầu dòng chỉ dùng dấu gạch "- ".
+2. NHIỀU TỪ KHÓA: lặp lại TỪ KHÓA CHÍNH (loại sản phẩm) tự nhiên 5–8 lần trong bài, và chèn thêm nhiều TỪ KHÓA LIÊN QUAN mà người mua hay tìm: tên gọi khác của sản phẩm, thương hiệu + model, chất liệu, kích thước/dung tích/công suất, công dụng, nơi dùng (nhà bếp, gia đình…), đối tượng dùng. Câu văn vẫn phải tự nhiên, không nhồi rời rạc.
+3. ĐỘ DÀI: Khoảng 2500 đến 2700 ký tự (Đảm bảo độ dài từ 2500 - 2700 ký tự, không được vượt quá 2900 ký tự vì Shopee giới hạn tối đa 3000 ký tự).
+4. HASHTAG: Ở CUỐI BÀI VIẾT, BẮT BUỘC THÊM TỪ 15 - 20 HASHTAG CHUẨN SEO liên quan đến sản phẩm (Định dạng: #hashtag1 #hashtag2 #hashtag3...).
+5. THÔNG SỐ: lấy từ tên và mô tả hiện tại; dòng nào không có thông tin thì BỎ dòng đó, KHÔNG bịa số liệu.
+6. ĐỊNH DẠNG: không dùng markdown (** __ * hay # ở đầu dòng). Xuống dòng rõ ràng giữa các mục.
+7. Chỉ trả về duy nhất nội dung bài mô tả, không thêm lời chào hay ghi chú thừa.
 
 Tên sản phẩm: ${currentName}
 Thông tin mô tả: ${currentDesc || currentName}`;

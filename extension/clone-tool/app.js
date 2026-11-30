@@ -1585,7 +1585,7 @@ async function callXkiroDeepseekDirect(promptText) {
         "qwen/qwen3.7-max:free",
         "qwen/qwen3.7-plus:free",
         "qwen/qwen3.6-plus:free",
-        "minimax/minimax-m2.7-highspeed:free"
+        "minimax/minimax-m2.7-highspeed"
     ];
     const modelsToTry = [...new Set(fallbackList)];
 
@@ -1656,19 +1656,20 @@ async function callGeminiApiDirect(promptText) {
             }
 
             const modelSelectVal = $('#geminiModelSelect')?.value;
-            const configuredModel = modelSelectVal || res.geminiModel || "gemini-2.0-flash";
+            // Model chọn ở tab Cài đặt (geminiModel) được ưu tiên; rồi tới danh sách model bạn đã thêm (geminiModels)
+            const configuredModel = res.geminiModel || modelSelectVal || "gemini-2.5-flash";
+            const userModels = Array.isArray(res.geminiModels) ? res.geminiModels.map((m) => String(m || "").trim()).filter(Boolean) : [];
             const fallbackModels = [
                 configuredModel,
-                "gemini-2.0-flash",
-                "gemini-1.5-flash",
-                "gemini-2.5-flash-lite",
-                "gemini-2.0-flash-lite",
+                modelSelectVal,
+                ...userModels,
                 "gemini-2.5-flash",
-                "gemini-2.5-pro"
-            ];
+                "gemini-2.5-flash-lite"
+            ].filter(Boolean);
             const modelsToTry = [...new Set(fallbackModels)];
 
             let lastError = null;
+            const tried = []; // [model, lỗi] để báo rõ
 
             for (const apiKey of apiKeys) {
                 for (const model of modelsToTry) {
@@ -1701,6 +1702,7 @@ async function callGeminiApiDirect(promptText) {
 
                             if (isOverloadedOrQuota) {
                                 console.warn(`[Gemini API] Model ${model} quá tải/lỗi (${errMsg}), thử model tiếp theo...`);
+                                tried.push([model, errMsg]);
                                 lastError = new Error(errMsg);
                                 await new Promise(r => setTimeout(r, 350));
                                 continue;
@@ -1731,7 +1733,8 @@ async function callGeminiApiDirect(promptText) {
                     return resolve(deepseekResult);
                 }
             } catch (deepseekErr) {
-                return reject(new Error("Gemini lỗi (" + (lastError?.message || "quá tải") + ") và XKiro DeepSeek cũng lỗi: " + deepseekErr.message));
+                const firstErr = tried.length ? `${tried[0][0]}: ${tried[0][1]}` : (lastError?.message || "quá tải");
+                return reject(new Error("Gemini lỗi (" + firstErr + (tried.length > 1 ? ` · đã thử ${tried.length} model: ${[...new Set(tried.map(t => t[0]))].join(", ")}` : "") + ") và XKiro DeepSeek cũng lỗi: " + deepseekErr.message));
             }
 
             reject(lastError || new Error("Không thể kết nối tới Google Gemini. Vui lòng thử lại sau giây lát!"));
@@ -1740,7 +1743,13 @@ async function callGeminiApiDirect(promptText) {
 }
 
 async function loadGeminiConfig() {
-    const { geminiApiKey, geminiModel } = await chrome.storage.local.get(["geminiApiKey", "geminiModel"]);
+    const { geminiApiKey, geminiModel, geminiModels } = await chrome.storage.local.get(["geminiApiKey", "geminiModel", "geminiModels"]);
+    // Đổ danh sách model từ tab Cài đặt (có model mới như gemini-3.5-flash-lite) vào ô chọn
+    const sel = $("#geminiModelSelect");
+    if (sel) {
+        const list = [...new Set([geminiModel, ...(Array.isArray(geminiModels) ? geminiModels : []), ...[...sel.options].map((o) => o.value)].filter(Boolean))];
+        sel.innerHTML = list.map((m) => `<option value="${m}">${m}</option>`).join("");
+    }
     const keyInput = $("#geminiApiKeyInput");
     const modelSelect = $("#geminiModelSelect");
     const badge = $("#geminiStatusBadge");
@@ -1904,7 +1913,14 @@ function setupWebSpActionButtons() {
             btnRewriteName.disabled = true;
 
             try {
-                const prompt = `Bạn là chuyên gia viết tiêu đề sản phẩm chuẩn SEO Shopee. Hãy dựa vào tên và nội dung mô tả sản phẩm dưới đây để viết lại 1 tên sản phẩm mới chuẩn SEO cực kỳ thu hút, có độ dài KHOẢNG 99 KÝ TỰ (tối đa 99 ký tự, không vượt quá 99 ký tự), không chứa các ký tự định dạng markdown như **, không chứa ngoặc kép, chỉ trả về duy nhất câu tên sản phẩm:\nTên hiện tại: ${currentName}\nMô tả sản phẩm: ${currentDesc}`;
+                const prompt = `Bạn là chuyên gia viết tên sản phẩm chuẩn SEO Shopee. Viết lại 1 TÊN SẢN PHẨM mới theo ĐÚNG công thức:
+[TỪ KHÓA CHÍNH] + [THƯƠNG HIỆU/MODEL] + [USP NỔI BẬT 1] + [USP NỔI BẬT 2] + [YẾU TỐ TẠO NIỀM TIN]
+Trong đó:
+- TỪ KHÓA CHÍNH: loại sản phẩm mà người mua hay tìm nhất (vd "Nồi Cơm Điện", "Miếng Lót Nồi Silicon"), đặt ĐẦU tên.
+- THƯƠNG HIỆU/MODEL: tên hãng + mã model nếu có (vd "Lock&Lock LK-8920", "Seka SK1040").
+- USP NỔI BẬT 1, 2: 2 điểm mạnh cụ thể nhất (dung tích, công suất, chất liệu, tính năng…), lấy từ tên và mô tả, KHÔNG bịa.
+- YẾU TỐ TẠO NIỀM TIN: vd "Chính Hãng", "Bảo Hành 12 Tháng", "Hàng Cao Cấp", "An Toàn Sức Khỏe" (chỉ dùng điều có trong thông tin sản phẩm).
+YÊU CẦU: viết hoa chữ cái đầu mỗi từ, các phần nối tự nhiên bằng dấu phẩy hoặc khoảng trắng (KHÔNG ghi dấu + hay ngoặc vuông), độ dài TỐI ĐA 99 KÝ TỰ, không markdown, không ngoặc kép, chỉ trả về DUY NHẤT 1 dòng tên sản phẩm.\nTên hiện tại: ${currentName}\nMô tả sản phẩm: ${currentDesc}`;
                 let newTitle = await callGeminiApiDirect(prompt);
                 if (newTitle) {
                     newTitle = newTitle
@@ -1946,23 +1962,55 @@ function setupWebSpActionButtons() {
             btnRewriteDesc.disabled = true;
 
             try {
-                const prompt = `Bạn là chuyên gia viết content marketing và SEO Shopee hàng đầu. Hãy viết lại bài mô tả sản phẩm này thật chi tiết, hấp dẫn và chuẩn SEO Shopee.
+                const prompt = `Bạn là chuyên gia viết content marketing và SEO Shopee hàng đầu. Hãy viết lại bài MÔ TẢ SẢN PHẨM theo ĐÚNG mẫu dưới đây (giữ nguyên tiêu đề các mục, thay phần trong [ ] bằng nội dung thật):
+
+[Từ khóa chính] + [Điểm bán hàng độc nhất – USP] + [Lợi ích sản phẩm] + [Đối tượng sử dụng]  (viết thành 1–2 câu mở đầu cuốn hút, không ghi dấu + hay ngoặc vuông)
+
+TÍNH NĂNG NỔI BẬT
+[USP 1]
+- [Tính năng] → [Giải thích] → [Lợi ích]
+[USP 2]
+- [Tính năng] → [Giải thích] → [Lợi ích]
+[USP 3]
+- [Tính năng] → [Giải thích] → [Lợi ích]
+
+THÔNG SỐ SẢN PHẨM
+- Tên sản phẩm:
+- Thương hiệu:
+- Model:
+- Chất liệu:
+- Kích thước:
+- Màu sắc:
+- Dung lượng/Công suất:
+- Tính năng:
+- Xuất xứ:
+- Bảo hành:
+
+ĐỐI TƯỢNG SỬ DỤNG
+- [Đối tượng 1]
+- [Đối tượng 2]
+- [Đối tượng 3]
+
+NHU CẦU / TÌNH HUỐNG SỬ DỤNG
+- [Nhu cầu 1]
+- [Nhu cầu 2]
+- [Nhu cầu 3]
+
+CAM KẾT & BẢO HÀNH
+- [...]
+- [...]
+- [...]
+
+[15 - 20 hashtag]
 
 YÊU CẦU BẮT BUỘC:
-1. ĐỘ DÀI: Khoảng 2500 đến 2700 ký tự (Đảm bảo độ dài từ 2500 - 2700 ký tự, không được vượt quá 2900 ký tự vì Shopee giới hạn tối đa 3000 ký tự).
-2. HASHTAG: Ở CUỐI BÀI VIẾT, BẮT BUỘC THÊM TỪ 15 - 20 HASHTAG CHUẨN SEO liên quan đến sản phẩm (Định dạng: #hashtag1 #hashtag2 #hashtag3...).
-3. BỐ CỤC ĐẦY ĐỦ RÕ RÀNG:
-   - Đoạn giới thiệu cuốn hút về sản phẩm.
-   - Đặc điểm nổi bật & Lợi ích vượt trội khi sử dụng sản phẩm.
-   - Thông số kỹ thuật chi tiết.
-   - Hướng dẫn sử dụng & Mẹo bảo quản.
-   - Chính sách cam kết & Bảo hành đổi trả uy tín của shop.
-   - Danh sách hashtag ở cuối cùng.
-4. ĐỊNH DẠNG:
-   - Dùng icon emoji sinh động, chuyên nghiệp cho từng đầu mục.
-   - Giữ nguyên định dạng xuống dòng rõ ràng giữa các đoạn.
-   - TUYỆT ĐỐI KHÔNG DÙNG ký tự markdown in đậm như ** hoặc __ hoặc * (Shopee không hỗ trợ markdown, sẽ bị lỗi hiển thị).
-   - Chỉ trả về duy nhất nội dung bài mô tả, không thêm bất kỳ lời chào hay ghi chú thừa nào.
+1. KHÔNG DÙNG ICON / EMOJI nào trong toàn bài (kể cả ⭐ 🌟 📌 ✅ 🛡️ …). Đầu dòng chỉ dùng dấu gạch "- ".
+2. NHIỀU TỪ KHÓA: lặp lại TỪ KHÓA CHÍNH (loại sản phẩm) tự nhiên 5–8 lần trong bài, và chèn thêm nhiều TỪ KHÓA LIÊN QUAN mà người mua hay tìm: tên gọi khác của sản phẩm, thương hiệu + model, chất liệu, kích thước/dung tích/công suất, công dụng, nơi dùng (nhà bếp, gia đình…), đối tượng dùng. Câu văn vẫn phải tự nhiên, không nhồi rời rạc.
+3. ĐỘ DÀI: Khoảng 2500 đến 2700 ký tự (Đảm bảo độ dài từ 2500 - 2700 ký tự, không được vượt quá 2900 ký tự vì Shopee giới hạn tối đa 3000 ký tự).
+4. HASHTAG: Ở CUỐI BÀI VIẾT, BẮT BUỘC THÊM TỪ 15 - 20 HASHTAG CHUẨN SEO liên quan đến sản phẩm (Định dạng: #hashtag1 #hashtag2 #hashtag3...).
+5. THÔNG SỐ: lấy từ tên và mô tả hiện tại; dòng nào không có thông tin thì BỎ dòng đó, KHÔNG bịa số liệu.
+6. ĐỊNH DẠNG: không dùng markdown (** __ * hay # ở đầu dòng). Xuống dòng rõ ràng giữa các mục.
+7. Chỉ trả về duy nhất nội dung bài mô tả, không thêm lời chào hay ghi chú thừa.
 
 Tên sản phẩm: ${currentName}
 Mô tả hiện tại:
