@@ -18493,32 +18493,6 @@ async function extractProductDataAndSave() {
     }
   }
 
-  // Dự phòng không cần sheet/Google: tìm SP theo tên qua API Shopee (search_product_list) rồi khớp tên phân loại.
-  const apiSkuCache = new Map(); // tên SP → {models:[{name,sku}]} | 'loading' | null
-  const normName = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/[.……]+$/g, '').replace(/\s+/g, ' ').trim();
-  function apiSkuForVariation(parentName, varName) {
-    const key = normName(parentName);
-    const v = normName(varName);
-    if (!key || !v) return '';
-    const hit = apiSkuCache.get(key);
-    if (hit === undefined) {
-      apiSkuCache.set(key, 'loading');
-      const cds = (document.cookie.match(/SPC_CDS=([^;]+)/) || [])[1] || '';
-      fetch(`/api/v3/mpsku/list/search_product_list?SPC_CDS=${cds}&SPC_CDS_VER=2&page_number=1&page_size=24&search_type=name&keyword=${encodeURIComponent(key.slice(0, 80))}`, { credentials: 'include' })
-        .then((r) => r.json())
-        .then((j) => {
-          const list = (j && j.data && j.data.products) || [];
-          const p = list.find((x) => normName(x.name) === key) || list.find((x) => normName(x.name).startsWith(key)) || list[0];
-          apiSkuCache.set(key, p ? { models: (p.model_list || []).map((m) => ({ name: normName(m.name), sku: String(m.sku || '').trim() })) } : null);
-        })
-        .catch(() => apiSkuCache.set(key, null));
-      return '';
-    }
-    if (!hit || hit === 'loading') return '';
-    const m = hit.models.find((x) => x.name === v) || hit.models.find((x) => x.name && (v.startsWith(x.name) || x.name.startsWith(v)));
-    return (m && m.sku) || (hit.models.length === 1 ? hit.models[0].sku : '');
-  }
-
   function doInjectBadges() {
     // Dọn dẹp triệt để các badge thừa
     document.querySelectorAll('.injected-sku-ct, .injected-sku-info, .injected-sku-price-helper, .shopee-qlsp-sku-display').forEach(el => el.remove());
@@ -18691,6 +18665,8 @@ async function extractProductDataAndSave() {
 
   function autoInjectPromotionSkuBadges() {
     if (!window.location.href.includes('/portal/marketing/')) return;
+    // Trang Chương trình khuyến mãi: SKU + giá thấp nhất + Điền do discount-sku.js lo (lấy SKU từ Shopee) → bỏ nhãn cũ theo sheet
+    if (/\/portal\/marketing\/discount\//.test(location.pathname)) { document.querySelectorAll('.ext-km-injected-sku').forEach((el) => el.remove()); return; }
     if (!kmBadgeOn) { document.querySelectorAll('.ext-km-injected-sku').forEach((el) => el.remove()); return; }
 
     if (autoShopeeSpCache && autoShopeeSpCache.length > 1 && autoShopeeDsCache && autoShopeeDsCache.length > 1) {

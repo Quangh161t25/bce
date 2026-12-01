@@ -134,7 +134,30 @@
     }
   }
   let t = null;
-  const schedule = () => { if (!t) t = setTimeout(() => { t = null; scan(); }, 400); };
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+  // So giá đề cử với giá thấp nhất (DS_SP) cho từng phân loại: thấp hơn → tô đỏ cả dòng + cảnh báo
+  const parseVnd = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
+  function checkFloor() {
+    document.querySelectorAll('.qlsp-bsku').forEach((b) => {
+      const row = b.closest('[class*="childRow--"]');
+      if (!row) return;
+      const code = String(b.dataset.copy || '').split(' ')[0];
+      const floor = code ? minPrice(code) : 0;
+      let warn = row.querySelector(':scope .qlsp-floor-warn');
+      // Giá khách trả: ưu tiên "Giá cuối cùng", không có thì giá đề cử tối thiểu đang nhập
+      const fin = (row.innerText.match(/Giá cuối cùng:\s*₫?\s*([\d.]+)/) || [])[1];
+      const inp = [...row.querySelectorAll('input:not([type=checkbox])')].map((i) => parseVnd(i.value)).filter(Boolean);
+      const bid = fin ? parseVnd(fin) : (inp.length ? Math.min(...inp) : 0);
+      const bad = floor && bid && bid < floor;
+      row.style.background = bad ? '#fee2e2' : '';
+      row.style.boxShadow = bad ? 'inset 3px 0 0 #dc2626' : '';
+      if (bad) {
+        if (!warn) { warn = document.createElement('div'); warn.className = 'qlsp-floor-warn'; warn.style.cssText = 'margin-top:2px;font-size:11px;font-weight:700;color:#dc2626'; b.after(warn); }
+        warn.textContent = `⚠ ${fin ? 'Giá cuối' : 'Giá đề cử'} ${bid.toLocaleString('vi-VN')} < giá thấp nhất ${floor.toLocaleString('vi-VN')} (lỗ ${(floor - bid).toLocaleString('vi-VN')})`;
+      } else if (warn) warn.remove();
+    });
+  }
+  const schedule = () => { if (!t) t = setTimeout(() => { t = null; scan().finally(checkFloor); }, 400); };
+  new MutationObserver((ms) => { if (ms.every((m) => m.target.closest && m.target.closest('.qlsp-floor-warn,.qlsp-bsku'))) return; schedule(); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('[class*="childRow--"]')) schedule(); }, true);
   schedule();
 })();

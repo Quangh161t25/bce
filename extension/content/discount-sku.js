@@ -65,7 +65,7 @@
   }
 
   const css = document.createElement('style');
-  css.textContent = '.qlsp-dsku{display:flex;align-items:center;flex-wrap:nowrap;gap:4px;white-space:nowrap;margin-top:3px;font-size:11px;font-weight:700;color:#1e40af;word-break:break-all;line-height:1.3}.qlsp-dsku .s{cursor:copy}.qlsp-dsku .p{display:inline-block;padding:0 5px;border-radius:3px;background:#16a34a;color:#fff}.qlsp-dsku .f{padding:0 6px;border:0;border-radius:3px;background:#2563eb;color:#fff;font-size:11px;font-weight:700;cursor:pointer}html.qlsp-kmb-off .ext-km-injected-sku{display:none!important}.qlsp-dsku i{color:#94a3b8;font-weight:400;font-style:normal}';
+  css.textContent = '.qlsp-dsku{display:flex;align-items:center;flex-wrap:nowrap;gap:4px;white-space:nowrap;margin-top:3px;font-size:11px;font-weight:700;color:#1e40af;word-break:break-all;line-height:1.3}.qlsp-dsku .s{cursor:copy}.qlsp-dsku .p{display:inline-block;padding:0 5px;border-radius:3px;background:#16a34a;color:#fff}.qlsp-dsku .f{padding:0 6px;border:0;border-radius:3px;background:#2563eb;color:#fff;font-size:11px;font-weight:700;cursor:pointer}.qlsp-dsku i{color:#94a3b8;font-weight:400;font-style:normal}';
   document.documentElement.appendChild(css);
 
   async function handleCard(card) {
@@ -130,14 +130,44 @@
   }
 
   // Nút bật/tắt trong popup (tab KM) điều khiển hàng nhãn SKU của module KM (.ext-km-injected-sku)
-  let kmbOn = true;
-  const hideKmb = () => { if (!kmbOn) document.querySelectorAll('.ext-km-injected-sku').forEach((el) => el.remove()); };
-  const applyKmb = (on) => { kmbOn = on; document.documentElement.classList.toggle('qlsp-kmb-off', !on); hideKmb(); };
-  new MutationObserver(hideKmb).observe(document.documentElement, { childList: true, subtree: true });
-  chrome.storage.local.get(['qlsp_km_badge_on'], (st) => applyKmb(st.qlsp_km_badge_on !== false));
-  chrome.storage.onChanged.addListener((c, a) => { if (a === 'local' && c.qlsp_km_badge_on) applyKmb(c.qlsp_km_badge_on.newValue !== false); });
+  // Nhãn SKU cũ theo sheet (module KM / nút "Hiện SKU lên Web") trùng với hàng SKU này → luôn bỏ trên trang khuyến mãi
+  const dropOld = () => { if (ON()) document.querySelectorAll('.ext-km-injected-sku').forEach((el) => el.remove()); };
+  new MutationObserver(dropOld).observe(document.documentElement, { childList: true, subtree: true });
+
+  // Nút "⚡ Điền tất cả": bấm mọi nút ⚡ Điền đang có trên trang (chỉ điền ô, không bấm Xác nhận)
+  function fillAllBtn() {
+    let btn = document.getElementById('qlsp-dsku-fillall');
+    const fills = document.querySelectorAll('.qlsp-dsku .f');
+    if (!ON() || !fills.length) { if (btn) btn.remove(); return; }
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'qlsp-dsku-fillall';
+      btn.type = 'button';
+      btn.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:99990;padding:8px 16px;border:0;border-radius:20px;background:#2563eb;color:#fff;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 4px 14px rgba(37,99,235,.4)';
+      btn.title = 'Điền giá thấp nhất (DS_SP) cho mọi phân loại đang hiện trên trang. Chỉ điền ô — bạn tự kiểm tra rồi bấm Xác nhận.';
+      btn.onclick = async () => {
+        const list = [...document.querySelectorAll('.qlsp-dsku .f')];
+        btn.disabled = true;
+        for (let i = 0; i < list.length; i++) {
+          list[i].click();
+          btn.textContent = `⏳ Đang điền ${i + 1}/${list.length}…`;
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        btn.textContent = `✓ Đã điền ${list.length} phân loại — kiểm tra rồi bấm Xác nhận`;
+        setTimeout(() => { btn.disabled = false; paintFillAll(); }, 3000);
+      };
+      document.body.appendChild(btn);
+    }
+    if (!btn.disabled) paintFillAll();
+  }
+  function paintFillAll() {
+    const btn = document.getElementById('qlsp-dsku-fillall');
+    const txt = `⚡ Điền tất cả giá thấp nhất (${document.querySelectorAll('.qlsp-dsku .f').length})`;
+    if (btn && btn.textContent !== txt) btn.textContent = txt;
+  }
 
   function scan() {
+    fillAllBtn();
     if (!ON()) return;
     document.querySelectorAll('.discount-item-component,.discount-edit-item-component,.discount-view-item-component').forEach((c) => { handleCard(c).catch(() => {}); });
   }
