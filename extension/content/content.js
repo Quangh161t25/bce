@@ -4603,8 +4603,10 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         max-width: 760px !important;
         padding: 2px 6px !important;
         border-radius: 4px !important;
+        flex-wrap: wrap !important;
+        gap: 6px !important;
         color: #fff !important;
-        font: 700 12px/1.35 Arial, sans-serif !important;
+        font: 700 11px/1.4 Arial, sans-serif !important;
         white-space: normal !important;
         word-break: break-word !important;
       }
@@ -5881,6 +5883,26 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     wrap.append(skuContainer);
 
     const productName = getProductListName(productCard).trim();
+    const chipHtml = (skus) => skus.map(s => {
+        let shortSku = s;
+        const match = s.match(/^[a-zA-Z0-9\-]+/);
+        if (match) shortSku = match[0].replace(/-+$/, '');
+        shortSku = shortSku.slice(0, 15);
+        return `<span title="${String(s).replace(/"/g, '&quot;')}" style="background:#f0fff8;color:#0f8a59;border:1px solid #17a36b;padding:2px 4px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;cursor:help;display:inline-block;">${shortSku}</span>`;
+    }).join("");
+    chrome.storage.local.get(["qlsp_sku_from_sheet"], (cfgRes) => {
+      if (cfgRes.qlsp_sku_from_sheet === true) return loadSkuFromSheet();
+      // Mặc định: lấy SKU thẳng từ Shopee theo ID sản phẩm (không cần sheet)
+      const itemId = String(getProductListItemId(productCard) || "").trim();
+      if (!itemId) return loadSkuFromSheet();
+      skuContainer.textContent = "Đang tải SKU...";
+      getProductListApiSkus(itemId).then((skus) => {
+        if (skus && skus.length) skuContainer.innerHTML = chipHtml(skus);
+        else if (skus) { skuContainer.textContent = ""; skuContainer.style.padding = "0"; }
+        else loadSkuFromSheet(); // API lỗi → dùng sheet
+      });
+    });
+    function loadSkuFromSheet() {
     if (productName) {
         skuContainer.textContent = "Đang tải SKU...";
         chrome.storage.local.get(["maGian", "dhHoanTextValue"], (res) => {
@@ -5914,8 +5936,41 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
             });
         });
     }
+    }
 
     return wrap;
+  }
+
+  // SKU phân loại của 1 sản phẩm qua get_product_info (tối đa 3 yêu cầu cùng lúc, nhớ trong phiên)
+  const productListApiSkuCache = new Map();
+  const productListApiQueue = [];
+  let productListApiActive = 0;
+  function pumpProductListApi() {
+    while (productListApiActive < 3 && productListApiQueue.length) {
+      const [id, resolve] = productListApiQueue.shift();
+      productListApiActive++;
+      const cds = (document.cookie.match(/SPC_CDS=([^;]+)/) || [])[1] || "";
+      fetch(`/api/v3/product/get_product_info?product_id=${id}&is_draft=false&SPC_CDS=${cds}&SPC_CDS_VER=2`, { credentials: "include" })
+        .then(r => r.json())
+        .then(j => {
+          const p = j && j.data && j.data.product_info;
+          if (!p) return resolve(null);
+          const skus = [];
+          for (const m of (p.model_list || [])) { const k = String(m.sku || "").trim(); if (k && !skus.includes(k)) skus.push(k); }
+          if (!skus.length && p.parent_sku) skus.push(String(p.parent_sku).trim());
+          resolve(skus);
+        })
+        .catch(() => resolve(null))
+        .finally(() => { productListApiActive--; pumpProductListApi(); });
+    }
+  }
+  function getProductListApiSkus(id) {
+    if (!productListApiSkuCache.has(id)) {
+      const pr = new Promise(resolve => { productListApiQueue.push([id, resolve]); pumpProductListApi(); });
+      pr.then(v => { if (!v) productListApiSkuCache.delete(id); });
+      productListApiSkuCache.set(id, pr);
+    }
+    return productListApiSkuCache.get(id);
   }
 
   function renderProductListQuickActions() {
@@ -12034,6 +12089,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
   function updateUdCtBadgeColors() {
       document.querySelectorAll('.ud-ct-badge').forEach(badge => {
           if (badge.dataset.shopeeQlspUdCtFilled === "1") return;
+          if (badge.__udSig != null) return; // đã do module UD_CT (đọc đủ cột) vẽ → không ghi đè, tránh nhấp nháy
           const id = badge.dataset.shopeeQlspOrderId;
           const idUpper = id ? id.toUpperCase() : "";
           const val = (id && cachedUdCtMdhIds.has(id))
@@ -16175,6 +16231,10 @@ function fetchUdCtData(force = false) {
     const idSpCtIdx = 16; // Q
     const trangThaiIdx = 24; // Y
     const rowsByMdh = new Map();
+    // Cột mã vận đơn: theo tiêu đề, không có thì dò ô có dạng mã vận đơn (SPXVN…, VN…)
+    const hdr = (res.values[0] || []).map(normalizeUdCtHeader);
+    const mvdIdx = hdr.findIndex(h => h === "mvd" || h.includes("van_don") || h.includes("tracking") || h === "ma_vd");
+    const TN_RE = /^(SPXVN|VN|GHN|GY|JT|NJV)[A-Z0-9]{6,}$/i;
 
     for (const row of res.values.slice(1)) {
       const mdh = getUdCtCell(row, mdhIdx);
@@ -16187,6 +16247,7 @@ function fetchUdCtData(force = false) {
         san: getUdCtCell(row, sanIdx),
         khungH: getUdCtCell(row, khungHIdx),
         idSpCt: getUdCtCell(row, idSpCtIdx),
+        mvd: mvdIdx >= 0 ? getUdCtCell(row, mvdIdx) : (row.map(c => String(c || "").trim()).find(c => TN_RE.test(c)) || ""),
         trangThai: getUdCtCell(row, trangThaiIdx)
       };
 
@@ -16210,6 +16271,10 @@ function getUdCtStatusColor(status) {
 }
 
 function renderUdCtBadgeRows(badge, rows) {
+  // Không vẽ lại khi dữ liệu không đổi (tránh giật mỗi 1,5 giây)
+  const sig = JSON.stringify(rows.map(r => [r.ngay, r.khungH, r.mvd, r.mdh, r.idSpCt, r.trangThai]));
+  if (badge.dataset.shopeeQlspUdCtFilled === "1" && badge.__udSig === sig) return;
+  badge.__udSig = sig;
   badge.dataset.shopeeQlspUdCtFilled = "1";
   badge.textContent = "";
   badge.style.backgroundColor = "transparent";
@@ -16217,16 +16282,30 @@ function renderUdCtBadgeRows(badge, rows) {
   badge.style.padding = "0";
   badge.style.border = "none";
 
+  // Mỗi dòng UD_CT: ngày giờ · MVĐ · MĐH · SKU · tình trạng
   rows.forEach(row => {
-    const line = document.createElement("span");
+    const line = document.createElement("div");
     line.className = "ud-ct-badge-row";
-    line.style.backgroundColor = getUdCtStatusColor(row.trangThai);
-    line.textContent = row.trangThai || "";
+    line.style.cssText = "background:#22c55e";
+    const add = (val, css) => {
+      if (!val) return;
+      const sp = document.createElement("span");
+      sp.textContent = val;
+      if (css) sp.style.cssText = css;
+      line.appendChild(sp);
+    };
+    add([row.ngay, row.khungH].filter(Boolean).join(" "));
+    add(row.mvd);
+    add(row.mdh);
+    add(row.idSpCt);
+    add(row.trangThai || "—", `padding:0 6px;border-radius:3px;font-weight:700;background:${getUdCtStatusColor(row.trangThai)};box-shadow:0 0 0 1px rgba(255,255,255,.7)`);
     badge.appendChild(line);
   });
 }
 
 function renderUdCtFallbackBadge(badge, text, backgroundColor, color = "white") {
+  if (badge.dataset.shopeeQlspUdCtFilled === "0" && badge.__udSig === text) return;
+  badge.__udSig = text;
   badge.dataset.shopeeQlspUdCtFilled = "0";
   badge.innerHTML = text || "";
   badge.style.backgroundColor = backgroundColor || "transparent";
@@ -16267,7 +16346,7 @@ function updateUdCtDisplay() {
     }
 
     badge.title = "";
-    renderUdCtFallbackBadge(badge, "NO MATCH: " + orderSn, "#f59e0b", "white");
+    renderUdCtFallbackBadge(badge, "Chưa có trong UD_CT", "#f1f5f9", "#94a3b8");
   });
 }
 window.setInterval(updateUdCtDisplay, 1500);

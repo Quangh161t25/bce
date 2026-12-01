@@ -2,7 +2,8 @@
 // Gõ mã hoặc TÊN / model (vd "LK-8924", "bếp từ 8924") vào ô SKU phân loại / SKU sản phẩm
 // → hiện danh sách mã DS_SP, chọn thì điền mã + "-<mã gian>" (vd LK59-BK-00-GDD).
 (() => {
-  if (window.top !== window || window.__qlspSkuSuggest) return;
+  // Trang Shopee: chỉ khung chính. Trang của extension (Flash Sale › Sản phẩm) có thể nằm trong iframe → vẫn chạy
+  if ((location.protocol !== 'chrome-extension:' && window.top !== window) || window.__qlspSkuSuggest) return;
   window.__qlspSkuSuggest = true;
 
   const onEditPage = () => /^\/portal\/product\/(new|\d+)/.test(location.pathname);
@@ -163,7 +164,7 @@
     if (!field || e.target !== field || dd.style.display === 'none') return;
     if (e.key === 'ArrowDown') { hi = Math.min(items.length - 1, hi + 1); render(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { hi = Math.max(0, hi - 1); render(); e.preventDefault(); }
-    else if (e.key === 'Enter' && hi >= 0) { choose(hi); e.preventDefault(); }
+    else if (e.key === 'Enter' && hi >= 0) { choose(hi); e.preventDefault(); e.stopPropagation(); }
     else if (e.key === 'Escape') hide();
   }, true);
   document.addEventListener('focusout', (e) => {

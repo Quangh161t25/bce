@@ -36,6 +36,7 @@
     <button class="tab-btn" data-tab="tab-hieu-qua-sp">Hiệu quả SP</button>
     <button class="tab-btn" data-tab="tab-autoin">Auto In</button>
     <button class="tab-btn" data-tab="tab-autochat">Auto Chat</button>
+    <button class="tab-btn" data-tab="tab-notes">📝 Ghi chú</button>
     <button class="tab-btn" id="btn-open-web" title="Mở giao diện web quản lý (tab CHỜ LẤY HÀNG, DS SP, ĐH...)" style="background: linear-gradient(135deg, #0f766e, #0d9488); color: white; font-weight: bold;">🌐 Web</button>
   </div>
 
@@ -737,6 +738,48 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
       <iframe id="autoin-iframe" title="AutoIn"></iframe>
     </div>
   </section>
+</div>
+
+<div id="tab-notes" class="tab-content" hidden>
+  <h2 style="color:#ee4d2d;font-size:13px;margin:0 0 8px">📝 Ghi chú</h2>
+  <div class="nt-box">
+    <div class="nt-row">
+      <input type="date" id="nt-date" title="Ngày">
+      <select id="nt-status" title="Tình trạng"><option>Cần làm</option><option>Đang làm</option><option>Xong</option></select>
+    </div>
+    <div class="nt-row"><input id="nt-product" placeholder="Sản phẩm (tên / ID / SKU)" list="nt-product-list"><button type="button" id="nt-take" class="ghost" title="Lấy ID sản phẩm của tab Shopee đang mở">Lấy SP</button></div>
+    <datalist id="nt-product-list"></datalist>
+    <textarea id="nt-content" rows="3" placeholder="Nội dung ghi chú…"></textarea>
+    <div class="nt-row"><button type="button" id="nt-save" style="background:#ee4d2d;color:#fff;border:0">+ Thêm ghi chú</button><button type="button" id="nt-cancel" class="ghost" hidden>Huỷ sửa</button></div>
+  </div>
+  <div class="nt-box">
+    <div class="nt-row"><b style="font-size:12px">Lọc</b>
+      <input type="date" id="nt-f-from" title="Từ ngày"><span>→</span><input type="date" id="nt-f-to" title="Đến ngày">
+    </div>
+    <div class="nt-row">
+      <input id="nt-f-product" placeholder="Sản phẩm…" list="nt-product-list">
+      <select id="nt-f-status"><option value="">Mọi tình trạng</option><option>Cần làm</option><option>Đang làm</option><option>Xong</option></select>
+      <button type="button" id="nt-f-clear" class="ghost">Bỏ lọc</button>
+    </div>
+  </div>
+  <div id="nt-count" style="font-size:11px;color:#64748b;margin:4px 0"></div>
+  <div class="nt-table-wrap"><table class="nt-table"><thead><tr><th>Ngày</th><th>Nội dung</th><th>Sản phẩm</th><th>Tình trạng</th><th></th></tr></thead><tbody id="nt-body"></tbody></table></div>
+  <style>
+    #tab-notes .nt-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:8px;background:#fff}
+    #tab-notes .nt-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+    #tab-notes .nt-row>input,#tab-notes .nt-row>select{flex:1;min-width:0;font-size:12px;padding:4px 6px}
+    #tab-notes .nt-row>button{width:auto;font-size:12px;padding:5px 10px;white-space:nowrap}
+    #tab-notes textarea{width:100%;box-sizing:border-box;font-size:12px;margin-bottom:6px}
+    #tab-notes .nt-table-wrap{max-height:420px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px}
+    #tab-notes .nt-table{width:100%;border-collapse:collapse;font-size:12px}
+    #tab-notes .nt-table th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:5px;border-bottom:1px solid #e2e8f0}
+    #tab-notes .nt-table td{padding:5px;border-bottom:1px solid #f1f5f9;vertical-align:top;white-space:pre-wrap;word-break:break-word}
+    #tab-notes .nt-st{font-size:11px;padding:2px 4px;border-radius:4px;border:1px solid #cbd5e1}
+    #tab-notes .nt-st[data-v="Cần làm"]{background:#fee2e2;color:#b91c1c}
+    #tab-notes .nt-st[data-v="Đang làm"]{background:#fef3c7;color:#b45309}
+    #tab-notes .nt-st[data-v="Xong"]{background:#dcfce7;color:#15803d}
+    #tab-notes .nt-act{cursor:pointer;margin-right:4px}
+  </style>
 </div>
 
 <div id="tab-autochat" class="tab-content" hidden>
@@ -1993,6 +2036,16 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
 <div class="section-head">
 <h2>Cài đặt</h2>
 </div>
+<label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;padding:8px 10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;font-size:12px;cursor:pointer">
+  <input type="checkbox" id="cfg-sku-from-sheet" style="width:auto;margin:0">
+  <span><b>Lấy SKU ở danh sách sản phẩm từ sheet SP_SHOPEE</b><br><span style="color:#64748b">Tắt (mặc định): lấy SKU thẳng từ Shopee theo ID sản phẩm (đủ, đúng, không cần sheet).</span></span>
+</label>
+<div style="margin-bottom:12px;padding:8px 10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;font-size:12px">
+  <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0"><input type="checkbox" id="cfg-sp-sync-on" style="width:auto;margin:0"><b>Tự đồng bộ SP_SHOPEE + WEB_SP + SP_SHOPEE_DAY_DU chạy ngầm</b></label>
+  <div style="color:#64748b;margin:4px 0">Mỗi 60 phút + ngay khi thêm / sao chép sản phẩm mới (cần mở 1 tab Kênh Người Bán, theo Mã gian đang dùng). Khi chạy sẽ mở 1 tab nền rồi tự đóng.</div>
+  <div style="display:flex;gap:8px;align-items:center"><button type="button" id="cfg-sp-sync-now" class="ghost" style="width:auto;padding:4px 10px;font-size:12px">🔄 Đồng bộ ngay</button><span id="cfg-sp-sync-status" style="color:#475569"></span></div>
+</div>
+
 <div style="margin-bottom: 20px; padding: 10px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0;">
 <label for="config-spreadsheet-id" style="font-size: 13px; font-weight: bold; display: block; margin-bottom: 5px; color: #1e293b;">Google Spreadsheet ID</label>
 <input type="text" id="config-spreadsheet-id" style="width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px;" placeholder="Dán ID hoặc link Google Sheet vào đây (tự động đồng bộ)...">
@@ -2143,6 +2196,7 @@ Kết quả trả về sẽ tự động định dạng bằng HTML cơ bản (&
 <script src="tabs/wameli_account_settings.js"></script>
 <script src="tabs/roas_that_tab.js"></script>
 <script src="tabs/open_web.js"></script>
+<script src="tabs/notes_tab.js"></script>
   <script src="../lib/table-tools.js"></script>
   <script src="../errors/badge.js"></script>
 </body>

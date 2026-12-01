@@ -107,14 +107,16 @@ function priceText(p) {
 
 function filtered() {
   const q = $('#pfSearch').value.trim().toLowerCase();
+  // "s004, s037" (phẩy) : có 1 trong các mã; "chảo / inox": phải có cả hai
+  const qGroups = q.split(/[,;]+/).map((g) => g.split('/').map((t) => t.trim()).filter(Boolean)).filter((g) => g.length);
   const status = $('#pfStatus').value;
   const stock = $('#pfStock').value;
   const sort = $('#pfSort').value;
 
   let list = state.all.filter((p) => {
-    if (q) {
+    if (qGroups.length) {
       const hay = `${p.name} ${p.itemId} ${p.parentSku} ${p.models.map((m) => m.sku + ' ' + m.name).join(' ')}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (!qGroups.some((g) => g.every((t) => hay.includes(t)))) return false;
     }
     if (status === 'active' && !(p.status === 1 && !p.unlisted)) return false;
     if (status === 'hidden' && !(p.unlisted || p.status === 8)) return false;
@@ -2275,6 +2277,20 @@ function applySavedSku(itemId, modelId, sku) {
   }
 }
 
+// Nút điền nhanh tồn kho trong ô sửa tồn: 0 / 1000 (điền vào mọi ô nhập của form, chưa lưu)
+const QUICK_STOCK_HTML = `<div class="qs-row" style="display:flex;gap:3px;justify-content:center">${[0, 1000].map((v) => `<button type="button" class="btn small qs-btn" data-v="${v}" style="height:18px;line-height:16px;padding:0 6px;font-size:10.5px;font-weight:700;${v ? 'background:#dcfce7;border-color:#86efac;color:#15803d' : 'background:#fee2e2;border-color:#fca5a5;color:#b91c1c'}" title="Điền ${v}">${v}</button>`).join('')}</div>`;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.qs-btn');
+  if (!b) return;
+  e.stopPropagation();
+  const form = b.closest('.stock-inline-form');
+  form.querySelectorAll('.stock-inline-input, .wh-stock-input').forEach((inp) => {
+    inp.value = b.dataset.v;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  (form.querySelector('.stock-inline-input, .wh-stock-input') || {}).focus?.();
+}, true);
+
 function onSkuEditClick(e) {
   const view = e.target.closest('.sku-edit-view');
   if (!view) return;
@@ -2290,7 +2306,7 @@ function onSkuEditClick(e) {
 
   td.style.whiteSpace = 'normal';
   td.innerHTML = `<div class="sku-inline-form" style="display:flex;flex-wrap:wrap;gap:3px;">
-    <input type="text" class="sku-inline-input" maxlength="100" value="${esc(oldSku)}" style="flex:1 1 100%;min-width:0;height:24px;padding:0 4px;font-size:11.5px;">
+    <input type="text" class="sku-inline-input qlsp-sku-input" maxlength="100" autocomplete="off" value="${esc(oldSku)}" style="flex:1 1 100%;min-width:0;height:24px;padding:0 4px;font-size:11.5px;">
     <button type="button" class="btn small primary btn-sku-save" style="height:22px;padding:0 6px;background:#16a34a;border-color:#16a34a;color:#fff;">Lưu</button>
     <button type="button" class="btn small btn-sku-cancel" style="height:22px;padding:0 6px;" title="Hủy">✕</button>
   </div>`;
@@ -2488,6 +2504,7 @@ export async function initProductsTab(h) {
 
         td.innerHTML = `
           <div class="stock-inline-form" style="display:inline-flex;flex-direction:column;align-items:center;gap:3px;padding:3px;background:#f0f9ff;border:1.5px solid #0284c7;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,0.15);position:relative;z-index:10;">
+            ${QUICK_STOCK_HTML}
             <div style="display:inline-flex;align-items:center;gap:2px;">
               <input type="number" min="0" class="stock-inline-input" value="${currentStock}" style="width:58px;height:22px;padding:0 3px;font-size:12px;font-weight:700;text-align:center;border:1px solid #cbd5e1;border-radius:3px;outline:none;background:#fff;">
               <button type="button" class="btn small primary btn-stock-save" style="height:22px;line-height:20px;padding:0 6px;background:#16a34a;border-color:#16a34a;color:#fff;font-weight:700;font-size:11px;" title="Lưu lên Shopee">✔</button>
@@ -2823,6 +2840,7 @@ ${label}
       if (hasMultiWh) {
         td.innerHTML = `
           <div class="stock-inline-form" style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;background:#f0f9ff;border:1.5px solid #0284c7;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.15);position:relative;z-index:20;min-width:135px;">
+            ${QUICK_STOCK_HTML}
             <div style="font-size:10.5px;font-weight:700;color:#0369a1;border-bottom:1px solid #bae6fd;padding-bottom:2px;display:flex;justify-content:space-between;align-items:center;">
               <span>🏢 Tồn theo kho</span>
               <span style="font-size:9.5px;color:#64748b;font-weight:normal;">Tổng: <b class="wh-sum-stock">${currentStock}</b></span>
@@ -2843,6 +2861,7 @@ ${label}
       } else {
         td.innerHTML = `
           <div class="stock-inline-form" style="display:inline-flex;flex-direction:column;align-items:center;gap:3px;padding:3px;background:#f0f9ff;border:1.5px solid #0284c7;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,0.15);position:relative;z-index:10;">
+            ${QUICK_STOCK_HTML}
             <div style="display:inline-flex;align-items:center;gap:2px;">
               <input type="number" min="0" class="stock-inline-input" value="${currentStock}" style="width:58px;height:22px;padding:0 3px;font-size:12px;font-weight:700;text-align:center;border:1px solid #cbd5e1;border-radius:3px;outline:none;background:#fff;">
               <button type="button" class="btn small primary btn-stock-save" style="height:22px;line-height:20px;padding:0 6px;background:#16a34a;border-color:#16a34a;color:#fff;font-weight:700;font-size:11px;" title="Lưu lên Shopee">✔</button>
@@ -3142,4 +3161,27 @@ Shop nhiều kho: số này ghi vào kho đầu tiên – Hà Nội, các kho kh
   await loadCache();
   await loadMediaCache();
   render();
+  if (new URLSearchParams(location.search).get('autosync') === '1') runBackgroundSheetSync();
+}
+
+// Mở bằng app.html?autosync=1 (do extension/sp-sync/background.js mở tab nền):
+// tải SP của gian đang đăng nhập (tải lại toàn bộ nếu dữ liệu cũ là shop khác), ghi đủ 3 sheet rồi báo kết quả.
+async function runBackgroundSheetSync() {
+  const done = (r) => chrome.runtime.sendMessage({ type: 'QLSP_SP_SYNC_DONE', ...r }, () => void chrome.runtime.lastError);
+  try {
+    const shop = await getShopInfo().catch(() => ({}));
+    if (!state.all.length || (shop.shopId && String(state.shopId || '') !== String(shop.shopId))) {
+      state.all = [];
+      await loadAll();
+    } else {
+      await loadNewest(true);
+    }
+    if (!state.all.length) throw new Error('Không tải được sản phẩm của gian (đã mở tab Kênh Người Bán chưa?)');
+    await fillAllToSpShopee(true);
+    await fillAllToWebSp(true);
+    await fillAllToSpShopeeFull(true);
+    done({ ok: true, count: state.all.length });
+  } catch (e) {
+    done({ ok: false, error: String(e && e.message ? e.message : e) });
+  }
 }

@@ -317,7 +317,8 @@
       "js": [
         "extension/content/notif-sn.js",
         "extension/content/bidding-sku.js",
-        "extension/content/discount-sku.js"
+        "extension/content/discount-sku.js",
+        "extension/content/product-sort-btns.js"
       ],
       "run_at": "document_idle"
     }
