@@ -804,6 +804,8 @@ export default function DataTable({
                                                     const gbIdx = storageHeaders.indexOf('gia_ban');
                                                     const numGiaBan = parseMoney(gbIdx >= 0 ? row[gbIdx] : row.gia_ban);
                                                     const pctBan = numGiaDang > 0 && numGiaBan > 0 ? (numGiaBan / numGiaDang) * 100 : 0;
+                                                    // Tăng bao nhiêu % từ giá bán để thành giá đăng
+                                                    const pctUp = pctBan > 0 ? (numGiaDang / numGiaBan - 1) * 100 : 0;
                                                     return (
                                                         <td key={header} style={{ padding: '4px 6px', ...colStyle }} onClick={(e) => e.stopPropagation()}>
                                                             <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
@@ -823,10 +825,10 @@ export default function DataTable({
                                                                 />
                                                                 {pctBan > 0 && (
                                                                     <span
-                                                                        title={`Giá bán ${formatDisplayNumber(numGiaBan)} = ${pctBan.toFixed(1)}% giá đăng`}
-                                                                        style={{ padding: '1px 5px', borderRadius: '4px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap', background: pctBan > 80 ? '#fee2e2' : pctBan > 65 ? '#fef3c7' : '#dcfce7', color: pctBan > 80 ? '#b91c1c' : pctBan > 65 ? '#b45309' : '#15803d' }}
+                                                                        title={`Giá bán ${formatDisplayNumber(numGiaBan)} tăng ${pctUp.toFixed(1)}% = giá đăng ${formatDisplayNumber(numGiaDang)} (giá bán = ${pctBan.toFixed(1)}% giá đăng)`}
+                                                                        style={{ padding: '1px 5px', borderRadius: '4px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap', background: pctUp < 25 ? '#fee2e2' : pctUp < 50 ? '#fef3c7' : '#dcfce7', color: pctUp < 25 ? '#b91c1c' : pctUp < 50 ? '#b45309' : '#15803d' }}
                                                                     >
-                                                                        {pctBan.toFixed(0)}%
+                                                                        +{pctUp.toFixed(0)}%
                                                                     </span>
                                                                 )}
                                                             </div>

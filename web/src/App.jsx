@@ -378,6 +378,14 @@ export default function App() {
         try {
             localStorage.setItem(STORAGE_TAB_KEY, newTab);
         } catch (_) {}
+        // Đồng bộ thanh địa chỉ (?tab=…) với mục đang mở; bỏ ?tg / ?q tìm sẵn
+        try {
+            const u = new URL(window.location.href);
+            u.searchParams.set('tab', newTab);
+            u.searchParams.delete('tg');
+            u.searchParams.delete('q');
+            window.history.replaceState(null, '', u.toString());
+        } catch (_) {}
         setSearchTerm('');
         setTruongFilter('');
         setStoreFilter('');
