@@ -47,6 +47,10 @@
   async function tick() {
     if (ticking) return;
     ticking = true;
+    // Khoá trong storage (service worker khởi động lại thì biến ticking mất)
+    const { csch_tick_lock: lk } = await chrome.storage.local.get('csch_tick_lock');
+    if (lk && Date.now() - lk < 90e3) { ticking = false; return; }
+    await chrome.storage.local.set({ csch_tick_lock: Date.now() });
     try {
       const { [ACTIVE]: active } = await chrome.storage.local.get(ACTIVE);
       if (active) {
@@ -71,18 +75,21 @@
         }
         const itemId = itemIdOf(r.link);
         if (!itemId) { await setStatus(c, r.row, 'Lỗi', 'Link không phải trang sản phẩm Shopee'); continue; }
+        // Chặn trùng: cùng sản phẩm + cùng gian đã có dòng Đang đăng / Đã đăng → không đăng lần nữa
+        const dup = rows.find((x) => x.row !== r.row && itemIdOf(x.link) === itemId && (x.gian || gian) === (r.gian || gian) && (x.status === 'Đã đăng' || x.status === 'Đang đăng'));
+        if (dup) { await setStatus(c, r.row, 'Lỗi', `Trùng: sản phẩm này đã ${dup.status.toLowerCase()} cho gian ${r.gian || gian} (dòng ${dup.row}) — bỏ qua để tránh Shopee xoá vì đăng nhiều lần`); continue; }
         await start(c, r, itemId, gian);
         return; // mỗi lần 1 sản phẩm
       }
     } catch (e) {
       console.warn('Hẹn giờ sao chép lỗi:', e);
-    } finally { ticking = false; }
+    } finally { ticking = false; await chrome.storage.local.remove('csch_tick_lock'); }
   }
 
   async function start(c, r, itemId, gian) {
     await setStatus(c, r.row, 'Đang đăng', `Bắt đầu ${nowText()} · gian ${gian}`);
     // SKU phân loại để trống; Sao chép sản phẩm tự bấm "⚡ Tự động" khi đã nạp xong sản phẩm này
-    await chrome.storage.local.set({ [`modelSkus_${itemId}`]: {}, scl_auto_start: { itemId, at: Date.now() }, scl_clone_result: null });
+    await chrome.storage.local.set({ [`modelSkus_${itemId}`]: {}, scl_auto_start: { itemId, at: Date.now(), fixed: true }, scl_clone_result: null });
     const productTab = await chrome.tabs.create({ url: r.link, active: false });
     await new Promise((res) => setTimeout(res, 5000)); // trang sản phẩm tải để bắt dữ liệu chi tiết
     const appTab = await chrome.tabs.create({ url: chrome.runtime.getURL(`extension/clone-tool/app.html?item=${itemId}`), active: false });

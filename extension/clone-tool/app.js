@@ -211,12 +211,24 @@ async function setCurrentItem(itemId) {
 }
 
 // Shop Spy bấm "Sao chép": khi đúng sản phẩm đó đã nạp xong thì tự bấm "⚡ Tự động" (1 lần, trong 5 phút)
+let autoStartBusy = false;
 async function maybeAutoStart() {
-  if (!current) return;
-  const { scl_auto_start: req } = await chrome.storage.local.get('scl_auto_start');
-  if (!req || String(req.itemId) !== String(current.itemId) || Date.now() - (req.at || 0) > 5 * 60e3) return;
-  await chrome.storage.local.remove('scl_auto_start');
-  setTimeout(() => $('#btnAuto')?.click(), 1500);
+  if (!current || autoStartBusy) return;
+  autoStartBusy = true;
+  try {
+    const { scl_auto_start: req } = await chrome.storage.local.get('scl_auto_start');
+    if (!req || String(req.itemId) !== String(current.itemId) || Date.now() - (req.at || 0) > 5 * 60e3) return;
+    // Trang mở riêng cho 1 sản phẩm (?item=) thì chỉ trang đó được nhận lệnh, popup / tab khác bỏ qua
+    if (req.fixed && String(FIXED_ITEM) !== String(req.itemId)) return;
+    // Giành quyền chạy giữa nhiều trang Sao chép đang mở: ghi mã của mình rồi đọc lại
+    const me = Math.random().toString(36).slice(2);
+    await chrome.storage.local.set({ scl_auto_claim: { itemId: String(req.itemId), by: me, at: Date.now() } });
+    await new Promise((r) => setTimeout(r, 400));
+    const { scl_auto_claim: cl } = await chrome.storage.local.get('scl_auto_claim');
+    if (!cl || cl.by !== me) return;
+    await chrome.storage.local.remove('scl_auto_start');
+    setTimeout(() => $('#btnAuto')?.click(), 1500);
+  } finally { autoStartBusy = false; }
 }
 
 // Mở bằng app.html?item=<id> (Hẹn giờ sao chép): luôn dùng đúng sản phẩm đó, không theo tab đang xem
@@ -1499,8 +1511,41 @@ async function handleCloneClick() {
 let lastCloned = null;
 const cloneKey = () => current ? `${current.itemId}|${coverMatches() && aiCover ? aiCover.timestamp : 'noai'}` : '';
 
+// Khoá chống đăng trùng cho sao chép TỰ ĐỘNG, dùng chung mọi trang Sao chép đang mở:
+// 1 sản phẩm gốc chỉ tự đăng 1 lần trong 12 giờ (ảnh AI ra 2 lần / 2 trang cùng chạy cũng không đăng 2 bài).
+const AUTO_LOCK_MS = 12 * 3600e3;
+async function claimAutoClone(itemId) {
+  const { scl_auto_cloned: m = {} } = await chrome.storage.local.get('scl_auto_cloned');
+  const prev = m[itemId];
+  if (prev && Date.now() - prev.at < (prev.productId ? AUTO_LOCK_MS : 20 * 60e3)) return prev;
+  const me = Math.random().toString(36).slice(2);
+  m[itemId] = { at: Date.now(), by: me };
+  for (const k of Object.keys(m)) if (Date.now() - m[k].at > AUTO_LOCK_MS) delete m[k];
+  await chrome.storage.local.set({ scl_auto_cloned: m });
+  await new Promise((r) => setTimeout(r, 400));
+  const { scl_auto_cloned: m2 = {} } = await chrome.storage.local.get('scl_auto_cloned');
+  return m2[itemId] && m2[itemId].by === me ? null : (m2[itemId] || { at: Date.now() });
+}
+async function markAutoClone(itemId, productId) {
+  const { scl_auto_cloned: m = {} } = await chrome.storage.local.get('scl_auto_cloned');
+  if (productId) m[itemId] = { at: Date.now(), productId: String(productId) }; else delete m[itemId];
+  await chrome.storage.local.set({ scl_auto_cloned: m });
+}
+
 async function runClone(manual = false) {
   if (busy || !current) return;
+  if (!manual) {
+    busy = true;
+    const held = await claimAutoClone(String(current.itemId)).finally(() => { busy = false; });
+    if (held) {
+      const msg = held.productId
+        ? `Bỏ qua: sản phẩm này đã được TỰ ĐỘNG đăng lúc ${new Date(held.at).toLocaleTimeString('vi-VN')} (ID ${held.productId}) — chặn đăng trùng.`
+        : 'Bỏ qua: sản phẩm này đang được đăng ở trang Sao chép khác — chặn đăng trùng.';
+      log(msg, 'warn');
+      if (held.productId) chrome.storage.local.set({ scl_clone_result: { itemId: String(current.itemId), ok: true, productId: held.productId, at: Date.now() } });
+      return;
+    }
+  }
   const key = cloneKey();
   if (lastCloned && lastCloned.key === key) {
     if (!manual) {
@@ -1523,11 +1568,15 @@ async function runClone(manual = false) {
       log
     });
     lastCloned = { key, productId: String(productId) };
+    if (!manual) markAutoClone(String(current.itemId), productId);
+    // Sản phẩm mới → cập nhật sheet SP_SHOPEE sau 30 giây (đợi Shopee đưa vào danh sách)
+    try { chrome.runtime.sendMessage({ type: 'QLSP_SP_SYNC_NOW', reason: 'sao chép xong', delay: 30000 }, () => void chrome.runtime.lastError); } catch (e) { /* bỏ qua */ }
     log(`✔ Sao chép thành công! ID sản phẩm mới: ${productId}`, 'ok');
     chrome.storage.local.set({ scl_clone_result: { itemId: String(current.itemId), ok: true, productId: String(productId), at: Date.now() } });
     chrome.tabs.create({ url: `https://banhang.shopee.vn/portal/product/${productId}`, active: false });
   } catch (e) {
     log('✖ ' + e.message, 'err');
+    if (!manual && current) markAutoClone(String(current.itemId), null);
     // Báo kết quả cho Hẹn giờ sao chép
     if (current) chrome.storage.local.set({ scl_clone_result: { itemId: String(current.itemId), ok: false, error: e.message, at: Date.now() } });
   } finally {

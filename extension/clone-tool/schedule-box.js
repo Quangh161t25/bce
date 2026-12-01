@@ -20,8 +20,15 @@
     d.innerHTML = `<input type="checkbox" data-k="on" ${on ? 'checked' : ''} title="Bật/tắt gian này">
       <input type="text" data-k="gian" value="${esc(code)}" placeholder="Mã gian" style="width:70px">
       <input type="datetime-local" data-k="time" value="${esc(time || defTime(10))}">
+      ${[10, 20, 30].map((m) => `<button type="button" class="btn" data-add="${m}" title="Cộng ${m} phút (tính từ giờ đang đặt, nếu đã qua thì từ bây giờ)" style="padding:1px 6px;font-size:11px">+${m}'</button>`).join('')}
       <button type="button" class="btn" data-del title="Xoá dòng" style="padding:1px 7px">✕</button>`;
     d.querySelector('[data-del]').onclick = () => { d.remove(); saveOn(); };
+    d.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => {
+      const inp = d.querySelector('[data-k=time]');
+      const cur = inp.value ? new Date(inp.value).getTime() : 0;
+      const t = new Date(Math.max(cur || 0, Date.now()) + Number(b.dataset.add) * 60e3);
+      inp.value = `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}T${p2(t.getHours())}:${p2(t.getMinutes())}`;
+    });
     d.querySelector('[data-k=on]').onchange = saveOn;
     d.querySelector('[data-k=gian]').onchange = saveOn;
     $('#schRows').appendChild(d);

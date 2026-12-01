@@ -39,7 +39,13 @@ $('#save').onclick = async () => {
 const stClass = (s) => (s === 'Đã đăng' ? 'ok' : s === 'Lỗi' ? 'err' : s === 'Đang đăng' ? 'run' : 'wait');
 function render() {
   const f = $('#filter').value;
-  const list = rows.filter((r) => r.link && (!f || (r.status || 'Chờ đăng') === f));
+  // Lọc gian: danh sách gian lấy từ các lịch đang có
+  const gSel = $('#filterGian');
+  const gCur = gSel.value;
+  const gList = [...new Set(rows.filter((r) => r.link).map((r) => String(r.gian || '').trim().toUpperCase()).filter(Boolean))].sort();
+  gSel.innerHTML = '<option value="">Tất cả gian</option>' + gList.map((g) => `<option${g === gCur ? ' selected' : ''}>${esc(g)}</option>`).join('');
+  const g = gSel.value;
+  const list = rows.filter((r) => r.link && (!f || (r.status || 'Chờ đăng') === f) && (!g || String(r.gian || '').trim().toUpperCase() === g));
   $('#list').innerHTML = list.map((r) => `<tr data-row="${r.row}">
     <td>${esc(r.time)}</td><td><b>${esc(r.gian)}</b></td><td class="link"><a href="${esc(r.link)}" target="_blank">${esc(r.link.slice(0, 70))}</a></td>
     <td><span class="st ${stClass(r.status)}">${esc(r.status || 'Chờ đăng')}</span></td><td class="muted">${esc(r.result)}</td>
@@ -65,6 +71,7 @@ $('#list').onclick = async (e) => {
 };
 $('#reload').onclick = load;
 $('#filter').onchange = render;
+$('#filterGian').onchange = render;
 
 // Danh sách gian lấy từ cột "gian" sheet CAI_DAT; mặc định chỉ bật gian đang dùng
 (async () => {
