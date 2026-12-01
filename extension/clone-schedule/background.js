@@ -112,20 +112,26 @@
     } finally { await finish(active); }
   });
 
+  // Thêm lịch (dùng chung: trang Hẹn giờ + Shop Spy tự sao chép SP mới — gọi thẳng self.qlspCschAdd trong service worker)
+  async function addRows(list) {
+    const c = await ctx();
+    const rows = await readAll(c);
+    const next = rows.length + 2;
+    const add = list.map((x, i) => [`HG${Date.now()}${i}`, x.link, String(x.gian || '').toUpperCase(), x.time, 'Chờ đăng', x.note || '', nowText()]);
+    if (add.length) await writeRange(c, `${q}!A${next}:G${next + add.length - 1}`, add);
+    tick();
+    return { ok: true, added: add.length };
+  }
+  self.qlspCschAdd = addRows;
+  self.qlspCschNowText = () => { const d = new Date(); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+
   // Trang Hẹn giờ: đọc / thêm / đổi trạng thái / xoá dòng
   chrome.runtime.onMessage.addListener((msg, _s, reply) => {
     if (!msg || !String(msg.type).startsWith('CSCH_')) return false;
     (async () => {
       const c = await ctx();
       if (msg.type === 'CSCH_LIST') return { ok: true, rows: await readAll(c), gian: await currentGian() };
-      if (msg.type === 'CSCH_ADD') {
-        const rows = await readAll(c);
-        const next = rows.length + 2;
-        const add = (msg.rows || []).map((x, i) => [`HG${Date.now()}${i}`, x.link, String(x.gian || '').toUpperCase(), x.time, 'Chờ đăng', '', nowText()]);
-        if (add.length) await writeRange(c, `${q}!A${next}:G${next + add.length - 1}`, add);
-        tick();
-        return { ok: true, added: add.length };
-      }
+      if (msg.type === 'CSCH_ADD') return addRows(msg.rows || []);
       if (msg.type === 'CSCH_SET') { await setStatus(c, msg.row, msg.status, msg.result || ''); tick(); return { ok: true }; }
       if (msg.type === 'CSCH_DELETE') { await writeRange(c, `${q}!A${msg.row}:G${msg.row}`, [['', '', '', '', '', '', '']]); return { ok: true }; }
       return { ok: false, error: 'Lệnh không hợp lệ' };

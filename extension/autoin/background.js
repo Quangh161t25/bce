@@ -1207,22 +1207,29 @@ async function callInTab(tabId, path, body, method, query) {
 
 async function bgApi(path, body, method = "POST", query = "") {
   if (!ALLOW.includes(path)) throw new Error("API không được phép: " + path);
-  const tabs = await chrome.tabs.query({ url: "https://banhang.shopee.vn/*" });
+  // Bỏ qua tab phiếu in (awbprint): tab này hiện PDF nên Chrome không cho chạy script
+  const tabs = (await chrome.tabs.query({ url: "https://banhang.shopee.vn/*" }))
+    .filter((t) => !/^https:\/\/banhang\.shopee\.vn\/awbprint/i.test(t.url || t.pendingUrl || ""));
   if (!tabs.length) throw new Error("Chưa mở tab Kênh Người Bán (banhang.shopee.vn)");
   tabs.sort((a, b) => (b.active - a.active) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
   let last = "Tab Kênh Người Bán chưa sẵn sàng";
   for (const t of tabs) {
+    let res;
     try {
-      const res = await callInTab(t.id, path, body, method, query);
-      if (res?.json) {
-        const j = res.json;
-        if (j?.code !== 0) throw new Error(j?.message || j?.user_message || "Lỗi API Shopee");
-        return j.data;
-      }
-      last = res?.error || last;
+      res = await callInTab(t.id, path, body, method, query);
     } catch (e) {
+      // Tab không chạy được script (đang tải, trang lỗi...) → thử tab khác
       last = String(e.message || e);
+      continue;
     }
+    if (res?.json) {
+      // Shopee đã trả lời: dùng kết quả này, không gửi lại sang tab khác
+      // (tránh lặp lệnh xác nhận và tránh lỗi tab sau đè mất lỗi thật của Shopee)
+      const j = res.json;
+      if (j?.code !== 0) throw new Error(j?.message || j?.user_message || "Lỗi API Shopee");
+      return j.data;
+    }
+    last = res?.error || last;
   }
   throw new Error(last);
 }

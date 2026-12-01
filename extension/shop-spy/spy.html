@@ -16,7 +16,11 @@
   </header>
 
   <main data-page="spy">
-    <nav class="page-tabs" id="pageTabs"><button class="page-tab active" data-page="spy">🔍 Soi shop</button><button class="page-tab" data-page="list">📋 Danh sách shop <span id="shopListCount" class="muted"></span></button><button class="page-tab" data-page="sheet">📄 Đọc từ Sheet</button></nav>
+    <nav class="page-tabs" id="pageTabs"><button class="page-tab active" data-page="spy">🔍 Soi shop</button><button class="page-tab" data-page="list">📋 Danh sách shop <span id="shopListCount" class="muted"></span></button><button class="page-tab" data-page="sheet">📄 Đọc từ Sheet</button><button class="page-tab" data-page="new">🆕 SP mới <span id="newCount" class="muted"></span></button></nav>
+    <section id="newBox" class="card shop-list">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>🆕 10 sản phẩm mới đăng nhất của mỗi shop</b><span class="muted">Tự cập nhật sau mỗi lần quét (tự quét theo lịch ở tab Danh sách shop). Nhãn MỚI = SP vừa xuất hiện so với lần quét trước.</span><label class="check" style="margin-left:auto"><input id="newOnly" type="checkbox"> Chỉ hiện SP MỚI</label><button id="autoCloneBtn" class="btn" type="button" title="Tự đưa SP chưa đánh dấu vào lịch Hẹn giờ sao chép (đăng lần lượt), sao chép xong tự đánh dấu">🤖 Tự sao chép: …</button></div>
+      <div id="newList"></div>
+    </section>
     <!-- Đọc lại dữ liệu đã tải vào sheet SHOP_SPY -->
     <section id="sheetBox" class="card shop-list">
       <div class="auto-row">

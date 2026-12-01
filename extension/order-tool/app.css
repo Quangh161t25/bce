@@ -120,14 +120,14 @@ table.grid tr.first td { border-top: 2px solid #ddd; }
 .nowrap { white-space: nowrap; }
 .money { white-space: nowrap; text-align: right; }
 
-.modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px; overflow: auto; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px; overflow: auto; }
 .modal-box { background: #fff; border-radius: 10px; width: min(1100px, 100%); padding: 16px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
 .kv { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
 .kv td { border-bottom: 1px solid #f0f0f0; padding: 4px 6px; vertical-align: top; word-break: break-all; }
 .kv td:first-child { color: #555; font-family: Consolas, monospace; width: 42%; }
 .section-title { margin: 16px 0 4px; font-weight: 600; }
 
-.toast { position: fixed; bottom: 20px; right: 20px; background: #333; color: #fff; padding: 10px 16px; border-radius: 6px; max-width: 420px; z-index: 30; }
+.toast { position: fixed; bottom: 20px; right: 20px; background: #333; color: #fff; padding: 10px 16px; border-radius: 6px; max-width: 420px; z-index: 1100; }
 .toast.error { background: var(--err); }
 .toast.success { background: var(--ok); }
 
@@ -254,3 +254,5 @@ table.grid th.sticky { z-index: 3; background: #fafafa; }
 .dp-day.today { color: var(--primary); font-weight: 700; }
 .dp-day.in { background: #fff1ee; }
 .dp-day.sel { background: var(--primary); color: #fff; }
+
+.wml-done{display:inline-block;margin-top:3px;padding:0 6px;border-radius:3px;background:#1d4ed8;color:#fff;font-size:11px;font-weight:600}

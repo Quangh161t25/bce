@@ -1053,3 +1053,92 @@ $('sheetLoad').addEventListener('click', loadSheet);
 $('sheetShop').addEventListener('change', renderSheet);
 $('sheetSearch').addEventListener('input', renderSheet);
 $('pageTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-page="sheet"]'); if (b && !sheetState.loaded) loadSheet(); });
+
+
+/* ---------- Tab "🆕 SP mới": 10 SP mới đăng nhất của mỗi shop đã quét (background ghi spy_new_by_shop) ---------- */
+async function renderNewProducts() {
+  let { spy_new_by_shop: all } = await chrome.storage.local.get('spy_new_by_shop');
+  if (!all) {
+    // Lần đầu: lấy từ dữ liệu các shop đã quét sẵn
+    all = {};
+    const st = await chrome.storage.local.get(null);
+    for (const [k, v] of Object.entries(st)) {
+      if (!k.startsWith('spy_shop_') || !v || !v.rows) continue;
+      const info = v.info || {};
+      const id = String(info.shopid || k.replace('spy_shop_', ''));
+      all[id] = { name: info.name || id, at: v.at || 0, newIds: [], items: v.rows.filter((r) => r && r.ctime).sort((a, b) => Number(b.ctime) - Number(a.ctime)).slice(0, 10)
+        .map((r) => ({ itemId: String(r.itemId), name: r.name, image: r.image, price: r.price, sold: r.sold, ctime: Number(r.ctime), url: r.url })) };
+    }
+    await chrome.storage.local.set({ spy_new_by_shop: all });
+  }
+  const { spy_cloned: cloned = {}, spy_autoclone_on: acOn } = await chrome.storage.local.get(['spy_cloned', 'spy_autoclone_on']);
+  paintAutoClone(!!acOn);
+  const only = $('newOnly').checked;
+  // Chỉ shop đã đánh dấu "Tự quét" ở tab Danh sách shop
+  const { spy_auto: auto = {} } = await chrome.storage.local.get('spy_auto');
+  const marked = new Set((auto.shops || []).map(String));
+  const shops = Object.entries(all).filter(([id]) => marked.has(String(id))).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  const totalNew = shops.reduce((n, [, v]) => n + (v.newIds || []).length, 0);
+  $('newCount').textContent = totalNew ? `(${totalNew})` : '';
+  $('newList').innerHTML = shops.map(([id, v]) => {
+    const newSet = new Set(v.newIds || []);
+    const items = (v.items || []).filter((x) => !only || newSet.has(x.itemId));
+    if (!items.length) return '';
+    return `<div class="nshop">${escapeHtml(v.name)} <span class="muted">ID ${escapeHtml(id)} · quét ${new Date(v.at).toLocaleString('vi-VN')}${newSet.size ? ` · <b style="color:#16a34a">${newSet.size} SP mới</b>` : ''}</span></div>
+      <table><tbody>${items.map((x) => `<tr class="${newSet.has(x.itemId) ? 'isnew' : ''}">
+        <td style="width:50px"><img src="${escapeHtml(x.image)}" loading="lazy"></td>
+        <td>${newSet.has(x.itemId) ? '<span class="tagnew">MỚI</span>' : ''}<a href="${escapeHtml(x.url)}" target="_blank">${escapeHtml(x.name)}</a></td>
+        <td class="r" style="white-space:nowrap">${fmt.num(Math.round(x.price))}đ</td>
+        <td class="r" style="white-space:nowrap">${x.ctime ? new Date(x.ctime).toLocaleDateString('vi-VN') : ''}</td>
+        <td class="r" style="white-space:nowrap">đã bán ${fmt.num(x.sold || 0)}</td>
+        <td style="white-space:nowrap">${markCell(x.itemId, cloned[x.itemId])}</td>
+        <td style="white-space:nowrap"><button class="btn" data-newclone="${escapeHtml(x.itemId)}" data-url="${escapeHtml(x.url)}">Sao chép</button></td></tr>`).join('')}</tbody></table>`;
+  }).join('') || '<div class="muted">Chưa có shop nào được đánh dấu. Ở tab Danh sách shop, tick cột "Tự quét" cho shop cần theo dõi rồi Quét lại / chờ tới giờ tự quét.</div>';
+}
+$('newOnly').addEventListener('change', renderNewProducts);
+chrome.storage.onChanged.addListener((c) => { if (c.spy_new_by_shop || c.spy_auto) renderNewProducts(); });
+$('newList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-newclone]');
+  if (!b) return;
+  try { if (myWindowId != null) chrome.sidePanel.open({ windowId: myWindowId }); } catch (err) { /* đã mở */ }
+  await chrome.storage.local.set({ [`modelSkus_${b.dataset.newclone}`]: {}, qlsp_open_tab: { tab: 'tab-in-nang-cao', at: Date.now() }, scl_auto_start: { itemId: String(b.dataset.newclone), at: Date.now() } });
+  await chrome.tabs.create({ url: b.dataset.url, active: true });
+});
+renderNewProducts();
+
+// Đánh dấu SP đã sao chép (tick tay được) + nút bật/tắt tự sao chép
+function markCell(id, m) {
+  const label = !m ? 'Chưa' : m.st === 'done' ? '✔ Đã sao chép' : m.st === 'queued' ? '⏳ Trong lịch' : m.st === 'manual' ? '✔ Đã đánh dấu' : '✖ Lỗi';
+  const color = !m ? '#64748b' : m.st === 'error' ? '#dc2626' : m.st === 'queued' ? '#d97706' : '#15803d';
+  return `<label class="check" title="${m && m.error ? escapeHtml(m.error) : 'Tick = đã sao chép (tự sao chép sẽ bỏ qua)'}" style="color:${color};font-weight:600"><input type="checkbox" data-mark="${escapeHtml(id)}" ${m ? 'checked' : ''}> ${label}${m && m.productId ? ` <a href="https://banhang.shopee.vn/portal/product/${escapeHtml(m.productId)}" target="_blank">#${escapeHtml(m.productId)}</a>` : ''}</label>`;
+}
+function paintAutoClone(on) {
+  const b = $('autoCloneBtn');
+  b.textContent = on ? '🤖 Tự sao chép: BẬT' : '🤖 Tự sao chép: TẮT';
+  b.style.background = on ? '#16a34a' : '';
+  b.style.color = on ? '#fff' : '';
+  b.dataset.on = on ? '1' : '0';
+}
+$('autoCloneBtn').addEventListener('click', async () => {
+  const on = $('autoCloneBtn').dataset.on !== '1';
+  if (on) {
+    const st = await chrome.storage.local.get(['spy_new_by_shop', 'spy_auto', 'spy_cloned']);
+    const marked = new Set(((st.spy_auto || {}).shops || []).map(String));
+    const cl = st.spy_cloned || {};
+    let n = 0;
+    for (const [id, v] of Object.entries(st.spy_new_by_shop || {})) if (marked.has(String(id))) n += (v.items || []).filter((x) => !cl[x.itemId]).length;
+    if (!confirm(`Bật tự sao chép?
+Ngay bây giờ sẽ đưa ${n} SP chưa đánh dấu vào lịch Hẹn giờ sao chép (đăng lần lượt vào gian đang dùng).
+Muốn bỏ qua SP nào thì tick "đã sao chép" cho SP đó trước.`)) return;
+  }
+  await chrome.storage.local.set({ spy_autoclone_on: on });
+  paintAutoClone(on);
+});
+$('newList').addEventListener('change', async (e) => {
+  const c = e.target.closest('[data-mark]');
+  if (!c) return;
+  const { spy_cloned: cl = {} } = await chrome.storage.local.get('spy_cloned');
+  if (c.checked) cl[c.dataset.mark] = { st: 'manual', at: Date.now() }; else delete cl[c.dataset.mark];
+  await chrome.storage.local.set({ spy_cloned: cl });
+});
+chrome.storage.onChanged.addListener((c) => { if (c.spy_cloned || c.spy_autoclone_on) renderNewProducts(); });

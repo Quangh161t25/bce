@@ -323,6 +323,13 @@ function incomeStats(list) {
     <div class="stat"><div class="v">${money(sum('TAX_SUBTOTAL'))}</div><div class="l">Tổng thuế${note}</div></div>`;
 }
 
+// Đơn đã in + tải lên Wameli (Auto In ghi vào tcdd-wml-watch, giữ 7 ngày) → nhãn "Đã in lên WML"
+let wmlDone = new Set();
+const loadWml = (list) => { wmlDone = new Set((Array.isArray(list) ? list : []).filter((x) => Date.now() - x.at < 7 * 24 * 3600e3).map((x) => String(x.order_sn))); };
+chrome.storage.local.get('tcdd-wml-watch').then((d) => { loadWml(d['tcdd-wml-watch']); try { render(); } catch (e) { /* chưa sẵn sàng */ } });
+chrome.storage.onChanged.addListener((c, a) => { if (a === 'local' && c['tcdd-wml-watch']) { loadWml(c['tcdd-wml-watch'].newValue); try { render(); } catch (e) { /* bỏ qua */ } } });
+const wmlBadge = (sn) => (sn && wmlDone.has(String(sn)) ? '<div><span class="wml-done" title="Đã in phiếu và tải lên Wameli">Đã in lên WML</span></div>' : '');
+
 const copyBtn = (text) => (text ? ` <button class="btn tiny" data-copy="${esc(text)}" title="Copy">C</button>` : '');
 const orderKey = (o) => String(o.storageKey || o.orderId || o.orderSn || '');
 
@@ -469,7 +476,7 @@ function orderRows(o) {
     if (i > 0) return `<tr>${itemCells}</tr>`;
     return `<tr class="first">
       <td ${rs} data-col="col_pick"><input type="checkbox" data-pick="${esc(orderKey(o))}" ${state.picked.has(orderKey(o)) ? 'checked' : ''}></td>
-      <td ${rs} class="nowrap sticky" data-col="col_order_sn"><b>${esc(o.orderSn || o.orderId)}</b>${copyBtn(o.orderSn)}</td>
+      <td ${rs} class="nowrap sticky" data-col="col_order_sn"><b>${esc(o.orderSn || o.orderId)}</b>${copyBtn(o.orderSn)}${wmlBadge(o.orderSn)}</td>
       <td ${rs} class="nowrap" data-col="col_order_date">${orderDate(o)}</td>
       <td ${rs} data-col="col_buyer">${esc(o.buyer)}</td>
       <td ${rs} data-col="col_status">${esc(o.status)}${o.statusNote ? `<div class="muted small">${esc(o.statusNote)}</div>` : ''}</td>

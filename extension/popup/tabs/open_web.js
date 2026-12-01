@@ -5,7 +5,7 @@
   const btn = document.getElementById("btn-open-web");
   if (!btn) return;
   btn.addEventListener("click", () => {
-    // Mở thẳng tab CHỜ LẤY HÀNG (App đọc ?tab=...)
-    chrome.tabs.create({ url: chrome.runtime.getURL("dist/index.html") + "?tab=CHO_LAY_HANG" });
+    // Mở thẳng mục TÍNH GIÁ (App đọc ?tab=...)
+    chrome.tabs.create({ url: chrome.runtime.getURL("dist/index.html") + "?tab=TINH_GIA" });
   });
 })();

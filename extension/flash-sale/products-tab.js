@@ -358,6 +358,7 @@ function productRows(p) {
           <div class="stock-display" style="display:flex;flex-direction:column;align-items:center;justify-content:center;">
             <div style="display:inline-flex;align-items:center;gap:4px;justify-content:center;">
               <span class="stock-num" style="${isOut ? 'color:var(--err);font-weight:700;' : 'font-weight:700;'};font-size:12px;" title="${hasMultiWh ? 'Tổng tồn các kho: ' + m.stock : 'Bấm để sửa tồn kho trên Shopee'}">${m.stock}</span>
+              ${QUICK_STOCK_DIRECT}
               <button type="button" class="btn-stock-edit" title="Sửa tồn kho trên Shopee" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;font-size:10.5px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:3px;cursor:pointer;opacity:0.75;" onmouseover="this.style.opacity=1;this.style.background='#e0f2fe'" onmouseout="this.style.opacity=0.75;this.style.background='#f8fafc'">✏️</button>
             </div>
             ${locDetailsHtml}
@@ -2144,6 +2145,7 @@ function sheetProductRows(p) {
     const stockCell = `<td class="stock-cell" data-col="stock" data-item-id="${p.itemId}" data-model-id="${m.modelId || 0}" data-stock="${m.stock}">
       <div class="stock-display" style="display:inline-flex;align-items:center;gap:4px;justify-content:center;">
         <span class="stock-num" style="${isOut ? 'color:var(--err);font-weight:700;' : 'font-weight:600;'}" title="Bấm để sửa tồn kho trên Shopee">${m.stock}</span>
+        ${QUICK_STOCK_DIRECT}
         <button type="button" class="btn-stock-edit" title="Sửa tồn kho trên Shopee" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;font-size:10.5px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:3px;cursor:pointer;opacity:0.75;" onmouseover="this.style.opacity=1;this.style.background='#e0f2fe'" onmouseout="this.style.opacity=0.75;this.style.background='#f8fafc'">✏️</button>
       </div>
     </td>`;
@@ -2277,6 +2279,24 @@ function applySavedSku(itemId, modelId, sku) {
   }
 }
 
+// Nút 0 / 1000 ngay cạnh tồn kho: bấm là đổi tồn trên Shopee luôn (mở ô sửa, điền mọi kho, bấm Lưu)
+const QUICK_STOCK_DIRECT = `<span class="qs-direct-wrap" style="display:inline-flex;gap:2px;margin-right:2px">${[0, 1000].map((v) => `<button type="button" class="qs-direct" data-v="${v}" title="Đổi tồn = ${v} (lưu lên Shopee ngay)" style="height:16px;line-height:14px;padding:0 4px;font-size:10px;font-weight:700;border-radius:3px;cursor:pointer;${v ? 'background:#dcfce7;border:1px solid #86efac;color:#15803d' : 'background:#fee2e2;border:1px solid #fca5a5;color:#b91c1c'}">${v}</button>`).join('')}</span>`;
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.qs-direct');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const td = b.closest('td');
+  const pen = td && td.querySelector('.btn-stock-edit');
+  if (!pen) return;
+  const v = b.dataset.v;
+  pen.click();
+  let form = null;
+  for (let i = 0; i < 20 && !form; i++) { await new Promise((r) => setTimeout(r, 50)); form = td.querySelector('.stock-inline-form'); }
+  if (!form) return;
+  form.querySelectorAll('.stock-inline-input, .wh-stock-input').forEach((inp) => { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); });
+  const save = form.querySelector('.btn-stock-save');
+  if (save) save.click();
+}, true);
 // Nút điền nhanh tồn kho trong ô sửa tồn: 0 / 1000 (điền vào mọi ô nhập của form, chưa lưu)
 const QUICK_STOCK_HTML = `<div class="qs-row" style="display:flex;gap:3px;justify-content:center">${[0, 1000].map((v) => `<button type="button" class="btn small qs-btn" data-v="${v}" style="height:18px;line-height:16px;padding:0 6px;font-size:10.5px;font-weight:700;${v ? 'background:#dcfce7;border-color:#86efac;color:#15803d' : 'background:#fee2e2;border-color:#fca5a5;color:#b91c1c'}" title="Điền ${v}">${v}</button>`).join('')}</div>`;
 document.addEventListener('click', (e) => {

@@ -171,3 +171,70 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'spy-auto') autoTick()
 chrome.runtime.onMessage.addListener((msg) => { if (msg && msg.type === 'SPY_AUTO_SCHEDULE') autoTick(); return false; });
 
 })();
+
+// ---------- SP mới: mỗi lần quét xong 1 shop (tự quét / quét tay) → giữ 10 sản phẩm mới đăng nhất ----------
+// spy_new_by_shop: { [shopId]: { name, at, items: [10 SP], newIds: [SP lần này mới xuất hiện so với lần quét trước] } }
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local') return;
+  const keys = Object.keys(changes).filter((k) => k.startsWith('spy_shop_') && changes[k].newValue && changes[k].newValue.rows);
+  if (!keys.length) return;
+  const { spy_new_by_shop: all = {}, spy_auto: auto = {} } = await chrome.storage.local.get(['spy_new_by_shop', 'spy_auto']);
+  const marked = new Set((auto.shops || []).map(String)); // chỉ shop đã đánh dấu Tự quét
+  for (const k of keys) {
+    const v = changes[k].newValue;
+    const info = v.info || {};
+    const shopId = String(info.shopid || (v.rows[0] && v.rows[0].shopId) || k.replace('spy_shop_', ''));
+    if (!marked.has(shopId)) continue;
+    const top = v.rows.filter((r) => r && r.ctime).sort((a, b) => Number(b.ctime) - Number(a.ctime)).slice(0, 10)
+      .map((r) => ({ itemId: String(r.itemId), name: r.name, image: r.image, price: r.price, sold: r.sold, ctime: Number(r.ctime), url: r.url }));
+    const prev = all[shopId];
+    const prevIds = new Set(prev ? prev.items.map((x) => x.itemId) : []);
+    const newIds = prev ? top.filter((x) => !prevIds.has(x.itemId)).map((x) => x.itemId) : [];
+    all[shopId] = { name: info.name || (info.account && info.account.username) || shopId, at: v.at || Date.now(), items: top, newIds: newIds.length ? newIds : (prev && Date.now() - (prev.at || 0) < 6 * 3600e3 ? prev.newIds || [] : []) };
+  }
+  await chrome.storage.local.set({ spy_new_by_shop: all });
+});
+
+// ---------- Tự động sao chép SP mới chưa đánh dấu (nút bật/tắt ở tab 🆕 SP mới) ----------
+// spy_autoclone_on: true/false · spy_cloned: { [itemId]: { st: 'queued'|'done'|'error', at, productId?, error? } }
+// SP chưa đánh dấu của các shop đã tick → đưa vào lịch Hẹn giờ sao chép (đăng lần lượt từng SP, có chặn trùng),
+// đăng xong (scl_clone_result) → đánh dấu "đã sao chép".
+let autoCloneBusy = false;
+async function autoCloneSync() {
+  if (autoCloneBusy) return;
+  autoCloneBusy = true;
+  try {
+    const st = await chrome.storage.local.get(['spy_autoclone_on', 'spy_new_by_shop', 'spy_auto', 'spy_cloned']);
+    if (!st.spy_autoclone_on || typeof self.qlspCschAdd !== 'function') return;
+    const marked = new Set(((st.spy_auto || {}).shops || []).map(String));
+    const cloned = st.spy_cloned || {};
+    const todo = [];
+    for (const [shopId, v] of Object.entries(st.spy_new_by_shop || {})) {
+      if (!marked.has(String(shopId))) continue;
+      for (const it of v.items || []) if (!cloned[it.itemId] && it.url) todo.push(it);
+    }
+    if (!todo.length) return;
+    const time = self.qlspCschNowText();
+    const res = await self.qlspCschAdd(todo.map((it) => ({ link: it.url, gian: '', time, note: 'Shop Spy tự sao chép' })));
+    if (res && res.ok) {
+      for (const it of todo) cloned[it.itemId] = { st: 'queued', at: Date.now() };
+      await chrome.storage.local.set({ spy_cloned: cloned });
+    }
+  } catch (e) {
+    console.warn('Shop Spy tự sao chép lỗi:', e);
+  } finally { autoCloneBusy = false; }
+}
+chrome.storage.onChanged.addListener(async (c, area) => {
+  if (area !== 'local') return;
+  if (c.spy_new_by_shop || (c.spy_autoclone_on && c.spy_autoclone_on.newValue)) autoCloneSync();
+  // Kết quả sao chép → đánh dấu SP
+  const r = c.scl_clone_result && c.scl_clone_result.newValue;
+  if (r && r.itemId) {
+    const { spy_cloned: cloned = {} } = await chrome.storage.local.get('spy_cloned');
+    const id = String(r.itemId);
+    if (cloned[id] && cloned[id].st !== 'done') {
+      cloned[id] = r.ok ? { st: 'done', at: Date.now(), productId: r.productId } : { st: 'error', at: Date.now(), error: String(r.error || '').slice(0, 200) };
+      await chrome.storage.local.set({ spy_cloned: cloned });
+    }
+  }
+});
