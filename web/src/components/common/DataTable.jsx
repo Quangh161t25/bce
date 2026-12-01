@@ -99,6 +99,7 @@ export default function DataTable({
     // Column Customizer State & Persistence
     // -------------------------------------------------------------------------
     const [showColConfigModal, setShowColConfigModal] = useState(false);
+    const [moneyFocus, setMoneyFocus] = useState(null); // ô lãi mong muốn đang gõ → hiện gợi ý ×1.000 / ×10.000
     // Nút "Tùy chỉnh cột" ở thanh công cụ mở cùng hộp cấu hình cột.
     const lastColumnsRequest = useRef(columnsRequest);
     useEffect(() => {
@@ -773,28 +774,23 @@ export default function DataTable({
                                                                     }}
                                                                     style={{ width: '60px', textAlign: 'right', padding: '3px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px', fontWeight: 600 }}
                                                                 />
-                                                                <button
-                                                                    type="button"
-                                                                    className="quick-btn-inline"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        onQuickLoiNhuan && onQuickLoiNhuan(row, rowIndex, 10);
-                                                                    }}
-                                                                    title="Đặt Lợi nhuận = 10%"
-                                                                >
-                                                                    10%
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    className="quick-btn-inline"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        onQuickLoiNhuan && onQuickLoiNhuan(row, rowIndex, 20);
-                                                                    }}
-                                                                    title="Đặt Lợi nhuận = 20%"
-                                                                >
-                                                                    20%
-                                                                </button>
+                                                            </div>
+                                                            <div style={{ display: 'flex', gap: '3px', marginTop: '3px' }}>
+                                                                {[10, 15, 20].map((pct) => (
+                                                                    <button
+                                                                        key={pct}
+                                                                        type="button"
+                                                                        className="quick-btn-inline"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            onQuickLoiNhuan && onQuickLoiNhuan(row, rowIndex, pct);
+                                                                        }}
+                                                                        title={`Đặt Lợi nhuận = ${pct}%`}
+                                                                        style={{ padding: '1px 6px', fontSize: '11px' }}
+                                                                    >
+                                                                        {pct}%
+                                                                    </button>
+                                                                ))}
                                                             </div>
                                                         </td>
                                                     );
@@ -821,6 +817,22 @@ export default function DataTable({
                                                                     }}
                                                                     style={{ width: '95px', textAlign: 'right', padding: '3px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px', fontWeight: 700 }}
                                                                 />
+                                                            </div>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '3px', color: '#64748b', fontSize: '11px', marginTop: '3px', fontWeight: 500 }}>
+                                                                {numGiaDang > 0 && (<>
+                                                                    <span title="Giá trước giảm 20% (Giá đăng / 0.8)">{formatDisplayNumber(roundedVal)}</span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            copyToClipboard(roundedVal, `✅ Đã copy Giá trước giảm: ${formatDisplayNumber(roundedVal)} đ`);
+                                                                        }}
+                                                                        style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '11px', marginLeft: '4px', padding: 0 }}
+                                                                        title="Copy Giá trước giảm (Giá đăng / 0.8)"
+                                                                    >
+                                                                        📋
+                                                                    </button>
+                                                                </>)}
                                                                 <button
                                                                     type="button"
                                                                     className="quick-btn-inline"
@@ -857,22 +869,6 @@ export default function DataTable({
                                                                     📋
                                                                 </button>
                                                             </div>
-                                                            {numGiaDang > 0 && (
-                                                                <div style={{ display: 'flex', alignItems: 'center', color: '#64748b', fontSize: '11px', marginTop: '3px', fontWeight: 500 }}>
-                                                                    <span title="Giá trước giảm 20% (Giá đăng / 0.8)">{formatDisplayNumber(roundedVal)}</span>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            copyToClipboard(roundedVal, `✅ Đã copy Giá trước giảm: ${formatDisplayNumber(roundedVal)} đ`);
-                                                                        }}
-                                                                        style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '11px', marginLeft: '4px', padding: 0 }}
-                                                                        title="Copy Giá trước giảm (Giá đăng / 0.8)"
-                                                                    >
-                                                                        📋
-                                                                    </button>
-                                                                </div>
-                                                            )}
                                                         </td>
                                                     );
                                                 }
@@ -883,15 +879,21 @@ export default function DataTable({
                                                     const val = (cell === '' || cell === null || cell === undefined)
                                                         ? ''
                                                         : (isCurrency ? formatDisplayNumber(cell) : (cellStr.includes('%') ? cellStr : cellStr + (cellStr ? '%' : '')));
+                                                    const focusKey = rowIndex + '|' + header;
+                                                    const digits = isCurrency ? String(val).replace(/[^\d]/g, '') : '';
+                                                    const sugg = (isCurrency && moneyFocus === focusKey && digits && digits.length <= 3 && Number(digits) > 0)
+                                                        ? [1000, 10000, 100000].map((m) => Number(digits) * m)
+                                                        : [];
                                                     return (
-                                                        <td key={header} style={{ padding: '4px 6px', ...colStyle }}>
+                                                        <td key={header} style={{ padding: '4px 6px', position: 'relative', ...colStyle }}>
                                                             <input
                                                                 type="text"
                                                                 className="inline-edit-input"
                                                                 value={val}
                                                                 onClick={(e) => e.stopPropagation()}
+                                                                onFocus={() => setMoneyFocus(focusKey)}
                                                                 onChange={(e) => onInlineChange && onInlineChange(rowIndex, header, e.target.value)}
-                                                                onBlur={() => onSaveInline && onSaveInline(rowIndex)}
+                                                                onBlur={() => { setMoneyFocus((k) => (k === focusKey ? null : k)); onSaveInline && onSaveInline(rowIndex); }}
                                                                 onKeyDown={(e) => {
                                                                     if (e.key === 'Enter') {
                                                                         e.preventDefault();
@@ -900,6 +902,26 @@ export default function DataTable({
                                                                 }}
                                                                 style={{ width: isCurrency ? '95px' : '65px', textAlign: 'right', padding: '3px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px', fontWeight: 600 }}
                                                             />
+                                                            {sugg.length > 0 && (
+                                                                <div style={{ position: 'absolute', zIndex: 30, top: 'calc(100% - 4px)', right: 6, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 6, boxShadow: '0 4px 12px rgba(0,0,0,.12)', overflow: 'hidden', minWidth: 95 }}>
+                                                                    {sugg.map((v) => (
+                                                                        <div
+                                                                            key={v}
+                                                                            onMouseDown={(e) => {
+                                                                                e.preventDefault(); // giữ focus, chọn xong mới lưu
+                                                                                onInlineChange && onInlineChange(rowIndex, header, String(v));
+                                                                                setMoneyFocus(null);
+                                                                                setTimeout(() => onSaveInline && onSaveInline(rowIndex), 0);
+                                                                            }}
+                                                                            style={{ padding: '4px 8px', textAlign: 'right', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: '#1e293b' }}
+                                                                            onMouseEnter={(e) => { e.currentTarget.style.background = '#eef2ff'; }}
+                                                                            onMouseLeave={(e) => { e.currentTarget.style.background = ''; }}
+                                                                        >
+                                                                            {formatDisplayNumber(v)}
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+                                                            )}
                                                         </td>
                                                     );
                                                 }
