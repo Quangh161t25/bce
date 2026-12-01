@@ -10,7 +10,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const fmtDate = (s) => (s ? s.split('-').reverse().join('/') : '');
   const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-  const notesOf = (id) => notes.filter((n) => id && new RegExp(`(^|\\D)${id}(\\D|$)`).test(String(n.product || ''))).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const notesOf = (id) => notes.filter((n) => id && (String(n.order || '').toUpperCase() === String(id).toUpperCase() || String(n.ret || '').toUpperCase() === String(id).toUpperCase() || new RegExp(`(^|\\D)${id}(\\D|$)`).test(String(n.product || '')))).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const COLOR = { 'Cần làm': '#dc2626', 'Đang làm': '#d97706', 'Xong': '#16a34a' };
   const openCount = (list) => list.filter((n) => n.status !== 'Xong').length;
 
@@ -34,7 +34,7 @@
     const list = notesOf(id);
     const pop = document.createElement('div');
     pop.id = 'qlsp-nb-pop';
-    pop.innerHTML = `<div class="h"><span>📝 Ghi chú SP ${esc(id)}</span><button class="x" title="Đóng">✕</button></div>
+    pop.innerHTML = `<div class="h"><span>📝 Ghi chú ${/^[0-9]{6}[A-Z0-9]{8}$/.test(String(id)) ? 'đơn' : 'SP'} ${esc(id)}</span><button class="x" title="Đóng">✕</button></div>
       ${list.length ? list.map((n) => `<div class="it"><span class="st" style="background:${COLOR[n.status] || '#64748b'}">${esc(n.status)}</span><b>${fmtDate(n.date)}</b><br>${esc(n.content)}</div>`).join('') : '<div class="it" style="color:#94a3b8">Chưa có ghi chú</div>'}
       <div class="add"><input placeholder="Thêm ghi chú nhanh… (Enter)"><button>+ Thêm</button></div>`;
     document.body.appendChild(pop);
@@ -46,8 +46,10 @@
     const add = () => {
       const content = inp.value.trim();
       if (!content) return;
-      const product = name ? `${id} - ${name}` : id;
-      notes.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), created: Date.now(), date: today(), content, product, status: 'Cần làm' });
+      const isOrder = /^[0-9]{6}[A-Z0-9]{8}$/.test(String(id));
+      const isRet = /^[0-9]{6}[A-Z0-9]{9}$/.test(String(id));
+      const product = isOrder || isRet ? '' : (name ? `${id} - ${name}` : id);
+      notes.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), created: Date.now(), date: today(), content, product, order: isOrder ? id : '', orderUrl: isOrder ? location.origin + location.pathname : '', ret: isRet ? id : '', retUrl: isRet ? location.origin + location.pathname : '', status: 'Cần làm' });
       chrome.storage.local.set({ [KEY]: notes });
       openPop(id, anchor, name);
     };
@@ -60,6 +62,34 @@
     if (pop && !pop.contains(e.target) && !e.target.closest('.qlsp-nb')) closePop();
   }, true);
 
+  // Kéo nút nổi đi chỗ khác (nhớ vị trí theo máy)
+  const POS_KEY = 'qlsp_nb_fab_pos';
+  function makeDraggable(el) {
+    try { const p = JSON.parse(localStorage.getItem(POS_KEY) || 'null'); if (p) { el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.right = 'auto'; } } catch (e) { /* bỏ qua */ }
+    el.style.cursor = 'grab';
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const r = el.getBoundingClientRect();
+      const dx = e.clientX - r.left, dy = e.clientY - r.top, sx = e.clientX, sy = e.clientY;
+      let moved = false;
+      const mv = (ev) => {
+        if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
+        moved = true;
+        const x = Math.max(0, Math.min(innerWidth - el.offsetWidth, ev.clientX - dx));
+        const y = Math.max(0, Math.min(innerHeight - el.offsetHeight, ev.clientY - dy));
+        el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.right = 'auto';
+        el.style.cursor = 'grabbing';
+      };
+      const up = () => {
+        removeEventListener('mousemove', mv); removeEventListener('mouseup', up);
+        el.style.cursor = 'grab';
+        if (moved) { el.__dragged = true; try { localStorage.setItem(POS_KEY, JSON.stringify({ x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10) })); } catch (e) { /* bỏ qua */ } }
+      };
+      addEventListener('mousemove', mv); addEventListener('mouseup', up);
+      e.preventDefault();
+    });
+  }
+
   const paint = (el, list) => {
     const open = openCount(list);
     el.classList.toggle('done', open === 0);
@@ -69,7 +99,17 @@
 
   function render() {
     // Trang sửa sản phẩm
-    const m = location.pathname.match(/^\/portal\/product\/(\d+)/);
+    let m = location.pathname.match(/^\/portal\/product\/(\d+)/);
+    // Trang chi tiết đơn hàng: ghi chú theo mã đơn (đọc "Mã đơn hàng" trên trang)
+    if (!m && /^\/portal\/sale\/order\/\d+/.test(location.pathname)) {
+      const sn = (document.body.innerText.match(/Mã đơn hàng\s*:?\s*([0-9]{6}[A-Z0-9]{8})/) || [])[1];
+      if (sn) m = [sn, sn];
+    }
+    // Trang chi tiết trả hàng: ghi chú theo mã trả hàng (6 số + 9 ký tự)
+    if (!m && /^\/portal\/sale\/returnrefundcancel\/\d+/.test(location.pathname)) {
+      const rt = (document.body.innerText.match(/(?<![A-Z0-9])([0-9]{6}[A-Z0-9]{9})(?![A-Z0-9])/) || [])[1];
+      if (rt) m = [rt, rt];
+    }
     let fab = document.getElementById('qlsp-nb-fab');
     if (m) {
       const id = m[1];
@@ -77,7 +117,9 @@
         fab = document.createElement('span');
         fab.id = 'qlsp-nb-fab';
         fab.className = 'qlsp-nb';
-        fab.onclick = () => openPop(id, fab, (document.querySelector('.product-edit-form input, input[placeholder*="Tên sản phẩm"]') || {}).value || '');
+        fab.onclick = () => { if (fab.__dragged) { fab.__dragged = false; return; } openPop(id, fab, (document.querySelector('.product-edit-form input, input[placeholder*="Tên sản phẩm"]') || {}).value || ''); };
+        fab.title = 'Bấm để xem ghi chú · kéo để di chuyển';
+        makeDraggable(fab);
         document.body.appendChild(fab);
       }
       const list = notesOf(id);

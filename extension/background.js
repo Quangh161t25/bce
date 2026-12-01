@@ -12,6 +12,7 @@ importScripts("seller-auto/background.js");
 // Hẹn giờ sao chép sản phẩm theo sheet HEN_GIO_SAO_CHEP
 importScripts("clone-schedule/background.js");
 importScripts("sp-sync/background.js");
+importScripts("customers/background.js");
 // AutoIn (TOPCARE – Đọc đơn hàng): tự xác nhận lấy hàng, in phiếu, nạp Wameli, Telegram (extension/autoin/)
 importScripts("autoin/background.js");
 // Auto Chat: chạy ngầm qua API chat, khách là người nhắn cuối thì tự nhắn lại + lập danh sách khách chờ (extension/autochat/)

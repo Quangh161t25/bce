@@ -319,7 +319,8 @@
         "extension/content/bidding-sku.js",
         "extension/content/discount-sku.js",
         "extension/content/product-sort-btns.js",
-        "extension/content/notes-badge.js"
+        "extension/content/notes-badge.js",
+        "extension/content/customers.js"
       ],
       "run_at": "document_idle"
     }

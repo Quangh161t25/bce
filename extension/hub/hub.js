@@ -8,14 +8,16 @@ const MODULES = {
   'order-shopee': { frame: 'orders' },
   'hh-api': { frame: 'hhApi' },
   'order-wml': { frame: 'wmlOrders' },
-  'product-wml': { frame: 'wmlProducts' }
+  'product-wml': { frame: 'wmlProducts' },
+  'customers': { frame: 'customers' }
 };
 const FRAMES = {
   fs: '../flash-sale/app.html',
   orders: '../order-tool/app.html',
   hhApi: '../hh-api/app.html',
   wmlOrders: '../order-tool/wameli.html?kind=orders',
-  wmlProducts: '../order-tool/wameli.html?kind=products'
+  wmlProducts: '../order-tool/wameli.html?kind=products',
+  customers: '../customers/app.html'
 };
 const LAST_KEY = 'hubLastModule';
 const frames = {};

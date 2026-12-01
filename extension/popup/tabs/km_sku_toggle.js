@@ -48,3 +48,12 @@
     });
   });
 })();
+
+// Ảnh AI & API: bật / tắt icon 📥 lưu ảnh khi rê chuột (content/universal-image-hover.js)
+(() => {
+  const b = document.getElementById('api-btn-hover-toggle');
+  if (!b) return;
+  const paint = (on) => { b.textContent = on ? '📥 Icon: BẬT' : '📥 Icon: TẮT'; b.style.background = on ? '#dcfce7' : '#f1f5f9'; b.style.color = on ? '#15803d' : '#64748b'; b.dataset.on = on ? '1' : '0'; };
+  chrome.storage.local.get(['qlsp_img_hover_on'], (st) => paint(st.qlsp_img_hover_on !== false));
+  b.addEventListener('click', () => { const on = b.dataset.on !== '1'; chrome.storage.local.set({ qlsp_img_hover_on: on }); paint(on); });
+})();

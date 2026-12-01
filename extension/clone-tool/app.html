@@ -252,7 +252,22 @@
     <div id="log" class="log"></div>
   </section>
 
+  <section class="card" id="aiGalleryCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <b>🖼️ Ảnh đã tạo từ ChatGPT / Gemini <span id="aiGalCount" class="muted"></span></b>
+      <span style="display:flex;gap:4px">
+        <button id="aiGalToMain" class="btn" type="button" style="padding:2px 8px;font-size:11px;background:#0ea5e9;color:#fff;border-color:#0ea5e9" title="Đưa vào trang sửa sản phẩm Shopee đang mở: thêm N ảnh; nếu quá 9 thì xoá (N + ảnh đang có − 9) ảnh cuối (tối đa 8, giữ ảnh bìa đầu)">🖼️ Thêm vào ảnh bìa (0)</button>
+        <button id="aiGalToDesc" class="btn" type="button" style="padding:2px 8px;font-size:11px;background:#8b5cf6;color:#fff;border-color:#8b5cf6" title="Đưa các ảnh đã chọn vào mô tả ở trang sửa sản phẩm Shopee đang mở">📝 Thêm vào mô tả (0)</button>
+        <button id="aiGalClear" class="btn" type="button" style="padding:2px 8px;font-size:11px">Xoá hết</button>
+      </span>
+    </div>
+    <div id="aiGallery" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px"></div>
+    <div id="aiGalPending" style="font-size:12px;margin-top:6px"></div>
+    <div class="muted" style="font-size:11px;margin-top:4px">Tick ảnh → nút trên đưa vào trang sửa SP Shopee đang mở · bấm ảnh = làm ảnh bìa khi sao chép · kéo thả / Ctrl+V để thêm ảnh · ⬇ tải · ✕ xoá · giữ 20 ảnh.</div>
+  </section>
+
   <script type="module" src="app.js"></script>
   <script src="schedule-box.js"></script>
+  <script src="ai-gallery.js"></script>
 </body>
 </html>

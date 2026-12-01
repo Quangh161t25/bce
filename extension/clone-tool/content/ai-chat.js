@@ -860,7 +860,63 @@
     else document.addEventListener("DOMContentLoaded", start);
   }
 
+  // --- Nút nổi "📥 Tải toàn bộ ảnh vào khung": gom mọi ảnh AI đã tạo trong cuộc trò chuyện
+  //     vào khung "Ảnh đã tạo từ ChatGPT / Gemini" (scl_ai_gallery) ở trang Sao chép sản phẩm.
+  function setupGalleryAllButton(isGemini) {
+    if (window.top !== window || document.getElementById("scl-gal-all")) return;
+    const findImgs = () => {
+      const sel = isGemini
+        ? "generated-image img.image, single-image.generated-image img"
+        : 'article img, [data-message-author-role="assistant"] img, img[src*="oaiusercontent"], img[alt*="Generated"], main img';
+      const seen = new Set();
+      return [...document.querySelectorAll(sel)].filter((img) => {
+        if (img.closest('[data-message-author-role="user"], [class*="avatar"]')) return false;
+        // Ảnh nhỏ bên cạnh (dải ảnh thu nhỏ của bộ nhiều ảnh) vẫn là ảnh gốc → chỉ loại ảnh có kích thước GỐC nhỏ
+        if (img.naturalWidth && img.naturalWidth < 200) return false;
+        const k = img.currentSrc || img.src;
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    };
+    const toDataUrl = async (img) => {
+      const src = img.currentSrc || img.src || "";
+      try { if (img.complete && img.naturalWidth > 0) { const d = imageToDataUrlViaCanvas(img); if (d && d.length > 500) return d; } } catch (_) {}
+      try { const r = await fetch(src, { credentials: "include" }); if (r.ok) { const d = await readBlobAsDataUrl(await r.blob()); if (d && d.length > 500) return d; } } catch (_) {}
+      return null;
+    };
+    const btn = document.createElement("button");
+    btn.id = "scl-gal-all";
+    btn.type = "button";
+    btn.textContent = "📥 Tải toàn bộ ảnh vào khung";
+    btn.title = "Gom mọi ảnh AI trong cuộc trò chuyện này vào khung 'Ảnh đã tạo từ ChatGPT / Gemini' (trang Sao chép sản phẩm)";
+    Object.assign(btn.style, { position: "fixed", right: "18px", bottom: "92px", zIndex: "2147483000", padding: "8px 14px", border: "none", borderRadius: "18px", background: "#0ea5e9", color: "#fff", font: "600 13px/1 Arial,sans-serif", cursor: "pointer", boxShadow: "0 3px 10px rgba(0,0,0,.25)" });
+    btn.onclick = async () => {
+      const imgs = findImgs();
+      if (!imgs.length) { showSuccessBadge("Chưa thấy ảnh AI nào trong cuộc trò chuyện.", "#ed4014"); return; }
+      btn.disabled = true;
+      const { scl_ai_gallery: old = [] } = await chrome.storage.local.get("scl_ai_gallery");
+      const sig = (u) => String(u || "").length + ":" + String(u || "").slice(-80);
+      const have = new Set(old.map((g) => sig(g.dataUrl)));
+      const add = [];
+      for (let i = 0; i < imgs.length; i++) {
+        btn.textContent = `⏳ Đang lấy ảnh ${i + 1}/${imgs.length}…`;
+        const d = await toDataUrl(imgs[i]);
+        if (d && !have.has(sig(d))) { have.add(sig(d)); add.push({ dataUrl: d, timestamp: Date.now() + i, productId: "" }); }
+      }
+      await chrome.storage.local.set({ scl_ai_gallery: [...add.reverse(), ...old].slice(0, 20) });
+      btn.textContent = `✔ Đã thêm ${add.length} ảnh mới (${imgs.length - add.length} trùng/lỗi)`;
+      showSuccessBadge(`Đã đưa ${add.length} ảnh vào khung 'Ảnh đã tạo từ ChatGPT / Gemini'.`);
+      setTimeout(() => { btn.disabled = false; btn.textContent = "📥 Tải toàn bộ ảnh vào khung"; }, 3000);
+    };
+    (document.body || document.documentElement).appendChild(btn);
+  }
+
   const currentHost = window.location.hostname.toLowerCase();
+  if (currentHost.includes("gemini.google.com") || currentHost.includes("chatgpt.com")) {
+    const go = () => setupGalleryAllButton(currentHost.includes("gemini"));
+    if (document.body) go(); else document.addEventListener("DOMContentLoaded", go);
+  }
   if (currentHost.includes("gemini.google.com")) {
     setupGeminiCoverButtons();
   } else if (currentHost.includes("chatgpt.com") || currentHost.includes("openai.com")) {

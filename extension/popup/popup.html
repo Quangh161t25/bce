@@ -289,6 +289,7 @@ style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); bo
   <div style="display: flex; align-items: center; gap: 6px;">
     <div style="font-size: 11px; font-weight: bold; color: #334155;">Danh sách ảnh đã tải:</div>
     <button type="button" id="api-btn-reload-sheet" style="padding: 2px 7px; font-size: 10px; font-weight: bold; background: #10b981; color: white; border: none; border-radius: 3px; cursor: pointer;" title="Tải lại từ Sheet LUU_ANH_API">🔄 Tải lại</button>
+    <button type="button" id="api-btn-hover-toggle" style="padding: 2px 7px; font-size: 10px; font-weight: bold; border: 1px solid #cbd5e1; border-radius: 3px; cursor: pointer;" title="Bật / tắt icon 📥 lưu ảnh hiện khi rê chuột lên ảnh trên mọi trang (ChatGPT, Gemini, Shopee…)">📥 Icon: …</button>
   </div>
   <div style="display: flex; align-items: center; gap: 4px;">
     <button type="button" id="api-btn-push-main" style="padding: 2px 8px; font-size: 10px; font-weight: bold; background: #0ea5e9; color: white; border: none; border-radius: 3px; cursor: pointer; display: none;" title="Đưa các ảnh đã chọn vào ẢNH CHÍNH ở trang sửa / thêm sản phẩm đang mở">🖼️ Thêm vào ảnh chính (0)</button>
@@ -748,6 +749,8 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
       <select id="nt-status" title="Tình trạng"><option>Cần làm</option><option>Đang làm</option><option>Xong</option></select>
     </div>
     <div class="nt-row"><input id="nt-product" placeholder="Sản phẩm (tên / ID / SKU)" list="nt-product-list"><button type="button" id="nt-take" class="ghost" title="Lấy ID sản phẩm của tab Shopee đang mở">Lấy SP</button></div>
+    <div class="nt-row"><input id="nt-order" placeholder="Đơn hàng (mã đơn)"><button type="button" id="nt-take-order" class="ghost" title="Lấy mã đơn (và mã trả hàng nếu có) của trang đơn hàng / trả hàng Shopee đang mở">Lấy ĐH</button></div>
+    <div class="nt-row"><input id="nt-return" placeholder="Mã trả hàng (nếu có)"></div>
     <datalist id="nt-product-list"></datalist>
     <textarea id="nt-content" rows="3" placeholder="Nội dung ghi chú…"></textarea>
     <div class="nt-row"><button type="button" id="nt-save" style="background:#ee4d2d;color:#fff;border:0">+ Thêm ghi chú</button><button type="button" id="nt-cancel" class="ghost" hidden>Huỷ sửa</button></div>
@@ -758,12 +761,13 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
     </div>
     <div class="nt-row">
       <input id="nt-f-product" placeholder="Sản phẩm…" list="nt-product-list">
+      <input id="nt-f-order" placeholder="Đơn / trả hàng…">
       <select id="nt-f-status"><option value="">Mọi tình trạng</option><option>Cần làm</option><option>Đang làm</option><option>Xong</option></select>
       <button type="button" id="nt-f-clear" class="ghost">Bỏ lọc</button>
     </div>
   </div>
   <div id="nt-count" style="font-size:11px;color:#64748b;margin:4px 0"></div>
-  <div class="nt-table-wrap"><table class="nt-table"><thead><tr><th>Ngày</th><th>Nội dung</th><th>Sản phẩm</th><th>Tình trạng</th><th></th></tr></thead><tbody id="nt-body"></tbody></table></div>
+  <div class="nt-table-wrap"><table class="nt-table"><thead><tr><th>Ngày</th><th>Nội dung</th><th>Sản phẩm</th><th>Đơn / Trả hàng</th><th>Tình trạng</th><th></th></tr></thead><tbody id="nt-body"></tbody></table></div>
   <style>
     #tab-notes .nt-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:8px;background:#fff}
     #tab-notes .nt-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}

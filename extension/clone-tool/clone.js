@@ -196,7 +196,7 @@ export function buildRichDescription(src, opts) {
   if (src.originalDescription && src.description !== src.originalDescription) {
     addText(src.description);
     for (const p of src.descParagraphs || []) {
-      if (p.imgId && images < MAX_DESC_IMAGES) {
+      if (p.imgId && images < MAX_DESC_IMAGES - Math.min(MAX_DESC_IMAGES, (opts._extraDescIds || []).length)) {
         fields.push({ type: 1, value: p.imgId });
         images++;
       }
@@ -204,7 +204,7 @@ export function buildRichDescription(src, opts) {
   } else {
   for (const p of src.descParagraphs || []) {
     if (p.imgId) {
-      if (images < MAX_DESC_IMAGES) {
+      if (images < MAX_DESC_IMAGES - Math.min(MAX_DESC_IMAGES, (opts._extraDescIds || []).length)) {
         fields.push({ type: 1, value: p.imgId });
         images++;
       }
@@ -214,6 +214,12 @@ export function buildRichDescription(src, opts) {
       fields.push({ type: 0, value: '\n' });
     }
   }
+  }
+  // Ảnh thêm vào mô tả (khung "Ảnh đã tạo từ ChatGPT / Gemini")
+  for (const id of opts._extraDescIds || []) {
+    if (images >= MAX_DESC_IMAGES) break;
+    fields.push({ type: 1, value: id });
+    images++;
   }
   if (String(opts.descSuffix || '').trim()) addText(opts.descSuffix.trim());
   if (!images) return null;
@@ -288,6 +294,13 @@ export function buildPayload(src, opts, ctx) {
   if (opts.dropCover && images.length > 1) images.shift();
   if (ctx.coverId) images.unshift(ctx.coverId);
   images = images.slice(0, MAX_IMAGES);
+  // Ảnh chọn từ khung "Ảnh đã tạo từ ChatGPT / Gemini": chọn N ảnh → bỏ N ảnh cuối, thêm N ảnh mới (giữ ảnh bìa đầu)
+  const extraMain = (ctx.extraMainIds || []).slice(0, MAX_IMAGES - 1);
+  if (extraMain.length) {
+    // Chỉ bỏ ảnh cuối khi vượt 9: số bỏ = ảnh thêm + ảnh đang có − 9 (> 0 mới bỏ), luôn giữ ảnh đầu
+    const drop = Math.min(Math.max(0, extraMain.length + images.length - MAX_IMAGES), Math.max(0, images.length - 1));
+    images = [...images.slice(0, images.length - drop), ...extraMain].slice(0, MAX_IMAGES);
+  }
 
   // Phân loại
   const tiers = src.tiers.slice(0, 2);
@@ -717,7 +730,7 @@ async function verifyCreated(productId, payload, log) {
  * @param extra { coverDataUrl, log }
  * @returns {Promise<{productId: number}>}
  */
-export async function cloneProduct(src, opts, { coverDataUrl = null, log = () => {} } = {}) {
+export async function cloneProduct(src, opts, { coverDataUrl = null, extraMain = [], extraDesc = [], log = () => {} } = {}) {
   if (!src.categories.length) throw new Error('Không đọc được ngành hàng của sản phẩm nguồn. Hãy F5 trang sản phẩm rồi thử lại.');
   if (!src.images.length) throw new Error('Sản phẩm nguồn không có ảnh.');
 
@@ -759,7 +772,20 @@ export async function cloneProduct(src, opts, { coverDataUrl = null, log = () =>
     }
   }
 
-  const payload = buildPayload(src, opts, { template, attributes, coverId });
+  // Ảnh thêm từ khung ảnh AI: tải lên Shopee
+  const upAll = async (list, label) => {
+    const ids = [];
+    for (let i = 0; i < list.length; i++) {
+      log(`Tải ${label} ${i + 1}/${list.length} lên Shopee...`);
+      try { ids.push(await uploadImage(await toJpegBase64(list[i]), 'image/jpeg', `extra-${i}.jpg`)); } catch (e) { log(`Không tải được ${label} ${i + 1}: ${e.message}`, 'warn'); }
+    }
+    return ids;
+  };
+  const extraMainIds = extraMain.length ? await upAll(extraMain.slice(0, MAX_IMAGES - 1), 'ảnh chính thêm') : [];
+  const extraDescIds = extraDesc.length ? await upAll(extraDesc, 'ảnh mô tả thêm') : [];
+  if (extraDescIds.length) opts = { ...opts, descImages: true, _extraDescIds: extraDescIds };
+
+  const payload = buildPayload(src, opts, { template, attributes, coverId, extraMainIds });
   const state = { attributes, plainDescription: payload._plainDescription };
   delete payload._plainDescription;
   console.log('[Shopee Clone] payload', payload);

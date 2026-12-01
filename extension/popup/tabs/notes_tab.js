@@ -7,6 +7,21 @@
   const FKEY = 'qlsp_notes_filter';
   let notes = [];
   let editId = null;
+  let takenOrderUrl = ''; // link trang đơn hàng lấy được bằng nút "Lấy ĐH"
+  const A = (url, text) => `<a href="${esc(url)}" target="_blank" style="color:#2563eb">${esc(text)}</a>`;
+  // Link sản phẩm: ID (số ≥ 8 chữ số) trong ô Sản phẩm → trang sửa sản phẩm trên Kênh Người Bán
+  const prodLink = (n) => {
+    const id = (String(n.product || '').match(/\d{8,}/) || [])[0];
+    return id ? A(`https://banhang.shopee.vn/portal/product/${id}`, n.product) : esc(n.product);
+  };
+  // Link đơn hàng: link đã lưu khi bấm "Lấy ĐH"; không có thì mở danh sách đơn tìm theo mã
+  const orderLink = (n) => {
+    if (!n.order) return '';
+    if (n.order === '-') return '';
+    const url = n.orderUrl || `https://banhang.shopee.vn/portal/sale/order?search=${encodeURIComponent(n.order)}`;
+    return A(url, n.order);
+  };
+  const retLink = (n) => n.ret ? `<div style="margin-top:2px">↩ ${A(n.retUrl || 'https://banhang.shopee.vn/portal/sale/returnrefundcancel', n.ret)}</div>` : '';
 
   const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   const fmtDate = (s) => (s ? s.split('-').reverse().join('/') : '');
@@ -19,15 +34,18 @@
     $('nt-date').value = today();
     $('nt-status').value = 'Cần làm';
     $('nt-content').value = '';
+    $('nt-order').value = '';
+    $('nt-return').value = '';
+    takenOrderUrl = '';
     $('nt-save').textContent = '+ Thêm ghi chú';
     $('nt-cancel').hidden = true;
   }
 
   function filtered() {
     const from = $('nt-f-from').value, to = $('nt-f-to').value;
-    const p = norm($('nt-f-product').value), st = $('nt-f-status').value;
+    const p = norm($('nt-f-product').value), st = $('nt-f-status').value, od = norm($('nt-f-order').value);
     return notes
-      .filter((n) => (!from || n.date >= from) && (!to || n.date <= to) && (!p || norm(n.product).includes(p)) && (!st || n.status === st))
+      .filter((n) => (!from || n.date >= from) && (!to || n.date <= to) && (!p || norm(n.product).includes(p)) && (!od || norm(n.order).includes(od) || norm(n.ret).includes(od)) && (!st || n.status === st))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
   }
 
@@ -37,10 +55,11 @@
     $('nt-body').innerHTML = list.length ? list.map((n) => `<tr data-id="${n.id}">
       <td style="white-space:nowrap">${fmtDate(n.date)}</td>
       <td>${esc(n.content)}</td>
-      <td>${esc(n.product)}</td>
+      <td>${prodLink(n)}</td>
+      <td style="font-family:Consolas,monospace">${orderLink(n)}${retLink(n)}</td>
       <td><select class="nt-st" data-v="${esc(n.status)}">${['Cần làm', 'Đang làm', 'Xong'].map((s) => `<option${s === n.status ? ' selected' : ''}>${s}</option>`).join('')}</select></td>
       <td style="white-space:nowrap"><span class="nt-act" data-a="edit" title="Sửa">✏️</span><span class="nt-act" data-a="del" title="Xoá">🗑️</span></td>
-    </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:12px">Chưa có ghi chú</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:12px">Chưa có ghi chú</td></tr>';
     const prods = [...new Set(notes.map((n) => n.product).filter(Boolean))];
     $('nt-product-list').innerHTML = prods.map((p) => `<option value="${esc(p)}">`).join('');
   }
@@ -48,7 +67,7 @@
   $('nt-save').addEventListener('click', () => {
     const content = $('nt-content').value.trim();
     if (!content) { $('nt-content').focus(); return; }
-    const data = { date: $('nt-date').value || today(), content, product: $('nt-product').value.trim(), status: $('nt-status').value };
+    const data = { date: $('nt-date').value || today(), content, product: $('nt-product').value.trim(), order: $('nt-order').value.trim().toUpperCase(), orderUrl: $('nt-order').value.trim() && takenOrderUrl && takenOrderUrl.sn === $('nt-order').value.trim().toUpperCase() ? takenOrderUrl.url : (editId ? (notes.find((x) => x.id === editId) || {}).orderUrl || '' : ''), ret: $('nt-return').value.trim().toUpperCase(), retUrl: takenOrderUrl && takenOrderUrl.ret === $('nt-return').value.trim().toUpperCase() ? takenOrderUrl.retUrl : (editId ? (notes.find((x) => x.id === editId) || {}).retUrl || '' : ''), status: $('nt-status').value };
     if (editId) {
       const n = notes.find((x) => x.id === editId);
       if (n) Object.assign(n, data);
@@ -73,7 +92,7 @@
       notes = notes.filter((x) => x.id !== id); save(); render();
     } else {
       editId = id;
-      $('nt-date').value = n.date; $('nt-status').value = n.status; $('nt-product').value = n.product; $('nt-content').value = n.content;
+      $('nt-date').value = n.date; $('nt-status').value = n.status; $('nt-product').value = n.product; $('nt-order').value = n.order || ''; $('nt-return').value = n.ret || ''; $('nt-content').value = n.content;
       $('nt-save').textContent = '💾 Lưu sửa'; $('nt-cancel').hidden = false; $('nt-content').focus();
     }
   });
@@ -89,14 +108,35 @@
     } catch (e) { alert('Không đọc được tab đang mở: ' + e.message); }
   });
 
-  const saveFilter = () => chrome.storage.local.set({ [FKEY]: { from: $('nt-f-from').value, to: $('nt-f-to').value, product: $('nt-f-product').value, status: $('nt-f-status').value } });
-  ['nt-f-from', 'nt-f-to', 'nt-f-product', 'nt-f-status'].forEach((id) => $(id).addEventListener('input', () => { render(); saveFilter(); }));
-  $('nt-f-clear').addEventListener('click', () => { ['nt-f-from', 'nt-f-to', 'nt-f-product', 'nt-f-status'].forEach((id) => { $(id).value = ''; }); render(); saveFilter(); });
+  // Lấy mã đơn từ trang chi tiết đơn hàng Shopee đang mở (đọc chữ "Mã đơn hàng" trên trang)
+  $('nt-take-order').addEventListener('click', async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (!tab || !/banhang\.shopee\.vn\/portal\/sale\//.test(tab.url || '')) { alert('Tab đang mở không phải trang đơn hàng Shopee.'); return; }
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+        const t = document.body.innerText;
+        const m = t.match(/Mã đơn hàng\s*:?\s*([0-9]{6}[A-Z0-9]{8})/) || t.match(/\b([0-9]{6}[A-Z0-9]{8})\b/);
+        // Mã trả hàng: 6 số + 9 ký tự (dài hơn mã đơn 1 ký tự)
+        const rt = t.match(/(?<![A-Z0-9])([0-9]{6}[A-Z0-9]{9})(?![A-Z0-9])/);
+        return { sn: m ? m[1] : '', ret: rt ? rt[1] : '' };
+      } });
+      const got = (r && r.result) || {};
+      if (!got.sn && !got.ret) { alert('Không thấy mã đơn / mã trả hàng trên trang.'); return; }
+      const clean = tab.url.split('?')[0];
+      takenOrderUrl = { sn: got.sn, url: /\/portal\/sale\/order\/\d+/.test(clean) ? clean : '', ret: got.ret, retUrl: /returnrefundcancel|\/return/.test(clean) ? clean : '' };
+      if (got.sn) $('nt-order').value = got.sn;
+      if (got.ret) $('nt-return').value = got.ret;
+    } catch (e) { alert('Không đọc được tab đang mở: ' + e.message); }
+  });
+
+  const saveFilter = () => chrome.storage.local.set({ [FKEY]: { from: $('nt-f-from').value, to: $('nt-f-to').value, product: $('nt-f-product').value, order: $('nt-f-order').value, status: $('nt-f-status').value } });
+  ['nt-f-from', 'nt-f-to', 'nt-f-product', 'nt-f-order', 'nt-f-status'].forEach((id) => $(id).addEventListener('input', () => { render(); saveFilter(); }));
+  $('nt-f-clear').addEventListener('click', () => { ['nt-f-from', 'nt-f-to', 'nt-f-product', 'nt-f-order', 'nt-f-status'].forEach((id) => { $(id).value = ''; }); render(); saveFilter(); });
 
   chrome.storage.local.get([KEY, FKEY], (st) => {
     notes = Array.isArray(st[KEY]) ? st[KEY] : [];
     const f = st[FKEY] || {};
-    $('nt-f-from').value = f.from || ''; $('nt-f-to').value = f.to || ''; $('nt-f-product').value = f.product || ''; $('nt-f-status').value = f.status || '';
+    $('nt-f-from').value = f.from || ''; $('nt-f-to').value = f.to || ''; $('nt-f-product').value = f.product || ''; $('nt-f-order').value = f.order || ''; $('nt-f-status').value = f.status || '';
     resetForm(); render();
   });
   chrome.storage.onChanged.addListener((c, a) => { if (a === 'local' && c[KEY]) { notes = c[KEY].newValue || []; render(); } });

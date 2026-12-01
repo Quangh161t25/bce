@@ -36,6 +36,18 @@
         }
     }
 
+    // Bật / tắt từ popup (Ảnh AI & API › "📥 Icon")
+    let hoverOn = true;
+    try {
+        chrome.storage.local.get(['qlsp_img_hover_on'], (st) => { hoverOn = st.qlsp_img_hover_on !== false; });
+        chrome.storage.onChanged.addListener((c, a) => {
+            if (a === 'local' && c.qlsp_img_hover_on) {
+                hoverOn = c.qlsp_img_hover_on.newValue !== false;
+                if (!hoverOn) hoverBtn.style.setProperty('display', 'none', 'important');
+            }
+        });
+    } catch (e) { /* bỏ qua */ }
+
     let currentTargetImgUrl = null;
     let activeTargetEl = null;
     let hideTimer = null;
@@ -88,6 +100,7 @@
     // 3. Xử lý sự kiện Mousemove tối ưu hiệu năng với Throttle
     let lastExecution = 0;
     document.addEventListener('mousemove', function (e) {
+        if (!hoverOn) return;
         const now = Date.now();
         if (now - lastExecution < 40) return; // Throttle 40ms
         lastExecution = now;
@@ -108,8 +121,8 @@
             
             // Giới hạn hiển thị chỉ khi phần tử ảnh có kích thước đủ lớn (> 40x40px)
             if (rect.width > 40 && rect.height > 40) {
-                // Đặt nút ở góc trên BÊN TRÁI của ảnh
-                hoverBtn.style.top = `${Math.max(6, rect.top + 6)}px`;
+                // Đặt nút PHÍA TRÊN ảnh (sát mép trên, không che ảnh); hết chỗ phía trên thì vào trong góc ảnh
+                hoverBtn.style.top = `${rect.top >= 34 ? rect.top - 30 : Math.max(6, rect.top + 6)}px`;
                 hoverBtn.style.left = `${Math.max(6, rect.left + 6)}px`;
                 hoverBtn.style.setProperty('display', 'flex', 'important');
                 hoverBtn.innerHTML = '📥';

@@ -2733,6 +2733,24 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     }, 3500);
   }
 
+  async function removeLastProductImages(n) {
+    const wrap = document.querySelector(".image-manager-wrapper");
+    if (!wrap || n <= 0) return;
+    const boxes = [...wrap.querySelectorAll(".shopee-image-manager__itembox")].filter((b) => b.querySelector("img.shopee-image-manager__image"));
+    // Chỉ xoá khi không đủ chỗ: số xoá = ảnh chọn + ảnh đang có − 9 (> 0 mới xoá), xoá từ cuối, luôn giữ ảnh đầu (ảnh bìa)
+    const del = Math.min(Math.max(0, n + boxes.length - 9), Math.max(0, boxes.length - 1));
+    for (let i = 0; i < del; i++) {
+      const cur = [...wrap.querySelectorAll(".shopee-image-manager__itembox")].filter((b) => b.querySelector("img.shopee-image-manager__image"));
+      const last = cur[cur.length - 1];
+      const icon = last && last.querySelector(".shopee-image-manager__icon--delete");
+      if (!icon || cur.length <= 1) break;
+      icon.click();
+      await new Promise((r) => setTimeout(r, 350));
+      const ok = [...document.querySelectorAll(".eds-modal button, .shopee-modal button")].find((b) => /^(xóa|xoá|xác nhận|đồng ý|ok)$/i.test(b.textContent.trim()) && isVisible(b));
+      if (ok) { ok.click(); await new Promise((r) => setTimeout(r, 300)); }
+    }
+  }
+
   function uploadProductImages(filePayloads) {
     const input = findImageInput();
 
@@ -3205,14 +3223,36 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       })
       .join("");
 
-    // 1. Chọn toàn bộ nội dung cũ
+    // 1. Chọn nội dung cũ. Mô tả có ẢNH: chỉ thay phần chữ, giữ nguyên ảnh
+    //    (xoá chữ sau ảnh cuối, rồi thay chữ từ đầu tới trước ảnh đầu tiên).
+    const isImgBlock = (n) => n.nodeType === 1 && (n.matches("img, figure, [class*='image']") || n.querySelector("img"));
+    const blocks = [...editor.childNodes];
+    const firstImg = blocks.findIndex(isImgBlock);
+    let keepImages = firstImg >= 0;
     try {
       const sel = window.getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(editor);
-      sel.removeAllRanges();
-      sel.addRange(range);
+      if (keepImages) {
+        let lastImg = -1;
+        blocks.forEach((n, i) => { if (isImgBlock(n)) lastImg = i; });
+        if (lastImg < blocks.length - 1) {
+          const tail = document.createRange();
+          tail.setStartAfter(blocks[lastImg]);
+          tail.setEndAfter(blocks[blocks.length - 1]);
+          sel.removeAllRanges(); sel.addRange(tail);
+          try { document.execCommand("delete", false, null); } catch (_) {}
+        }
+        const head = document.createRange();
+        head.setStart(editor, 0);
+        head.setEndBefore(editor.childNodes[[...editor.childNodes].findIndex(isImgBlock)]);
+        sel.removeAllRanges(); sel.addRange(head);
+      } else {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
     } catch (e) {
+      keepImages = false;
       try { document.execCommand("selectAll", false, null); } catch (_) {}
     }
 
@@ -3225,7 +3265,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     }
 
     // 3. Nếu insertHTML không thành công hoặc editor vẫn rỗng, thử insertText
-    if (!inserted || !editor.innerText || !editor.innerText.trim()) {
+    if (!keepImages && (!inserted || !editor.innerText || !editor.innerText.trim())) {
       try {
         document.execCommand("selectAll", false, null);
         inserted = document.execCommand("insertText", false, text);
@@ -3235,7 +3275,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     }
 
     // 4. Fallback gán innerHTML trực tiếp nếu execCommand bị chặn
-    if (!editor.innerText || !editor.innerText.trim()) {
+    if (!keepImages && (!editor.innerText || !editor.innerText.trim())) {
       editor.classList.remove("ql-blank");
       editor.innerHTML = html;
     }
@@ -5887,7 +5927,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         let shortSku = s;
         const match = s.match(/^[a-zA-Z0-9\-]+/);
         if (match) shortSku = match[0].replace(/-+$/, '');
-        shortSku = shortSku.slice(0, 15);
+        shortSku = shortSku.slice(0, 14).replace(/-+$/, '');
         return `<span title="${String(s).replace(/"/g, '&quot;')}" style="background:#f0fff8;color:#0f8a59;border:1px solid #17a36b;padding:2px 4px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;cursor:help;display:inline-block;">${shortSku}</span>`;
     }).join("");
     chrome.storage.local.get(["qlsp_sku_from_sheet"], (cfgRes) => {
@@ -5926,7 +5966,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
                         if (match) {
                             shortSku = match[0].replace(/-+$/, '');
                         }
-                        shortSku = shortSku.slice(0, 15);
+                        shortSku = shortSku.slice(0, 14).replace(/-+$/, '');
                         return `<span title="${s}" style="background:#f0fff8;color:#0f8a59;border:1px solid #17a36b;padding:2px 4px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;cursor:help;display:inline-block;">${shortSku}</span>`;
                     }).join("");
                 } else {
@@ -9480,6 +9520,11 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     }
 
     if (message?.type === "UPLOAD_PRODUCT_IMAGES") {
+      if (message.replaceLast) {
+        // Bỏ N ảnh cuối ở ô "Hình ảnh sản phẩm" rồi thêm N ảnh mới (giữ ảnh bìa đầu)
+        removeLastProductImages((message.files || []).length).then(() => sendResponse(uploadProductImages(message.files || [])));
+        return true;
+      }
       sendResponse(uploadProductImages(message.files || []));
       return false;
     }
