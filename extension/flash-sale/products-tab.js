@@ -1,5 +1,5 @@
 // Tab "Sản phẩm": tải và hiển thị toàn bộ sản phẩm của shop.
-import { products, getShopInfo, sleep, getShopWarehouses, extractLocationsStock, normalizeProduct } from './shopee-api.js';
+import { products, discount, getShopInfo, sleep, getShopWarehouses, extractLocationsStock, normalizeProduct } from './shopee-api.js';
 import { extractMedia } from './media.js';
 import { getTableConfig, applyTableStyles, openColumnCustomizerModal } from './table-customizer.js';
 import { initProductEditModal, openProductEditModal } from './product-edit-modal.js';
@@ -330,7 +330,10 @@ function productRows(p) {
       descImages: () => `<td data-col="descImages" ${rs}>${media ? imagesCell(media.descImages) : loadingCell}</td>`,
       videos: () => `<td data-col="videos" ${rs}>${media ? videoCell(media.videos) : loadingCell}</td>`,
       price: () => `<td data-col="price">${m.price ? money(m.price) : '-'}</td>`,
-      promoPrice: () => `<td data-col="promoPrice">${m.promoPrice && m.promoPrice < m.price ? money(m.promoPrice) : '<span class="muted">—</span>'}</td>`,
+      promoPrice: () => `<td data-col="promoPrice" class="promo-cell" data-item-id="${p.itemId}" data-model-id="${m.modelId || 0}" data-price="${m.price || 0}" data-promo="${m.promoPrice || 0}" style="text-align:right;white-space:nowrap;">
+          <span class="promo-num">${m.promoPrice && m.promoPrice < m.price ? money(m.promoPrice) : '<span class="muted">—</span>'}</span>
+          <button type="button" class="btn-km-edit" title="Sửa Giá KM qua API (tự dò chương trình Giảm giá đang chạy)" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;margin-left:3px;font-size:10.5px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:3px;cursor:pointer;opacity:0.75;vertical-align:middle;">✏️</button>
+        </td>`,
       stock: () => {
         const isOut = m.stock <= 0;
         const locs = m.locationStocks || [];
@@ -2830,6 +2833,76 @@ ${label}
   };
 
   $('#pTable tbody').addEventListener('click', (e) => {
+    // Sửa Giá KM qua API (tự dò chương trình Giảm giá đang chạy chứa SKU)
+    const kmBtn = e.target.closest('.btn-km-edit');
+    if (kmBtn) {
+      e.stopPropagation();
+      const td = kmBtn.closest('td.promo-cell');
+      if (!td || td.querySelector('.km-inline-form')) return;
+      const kmItemId = Number(td.dataset.itemId);
+      const kmModelId = Number(td.dataset.modelId || 0);
+      const kmOriginal = Number(td.dataset.price) || 0;
+      const kmCur = Number(td.dataset.promo) || 0;
+      const kmOldHtml = td.innerHTML;
+      const kmBtnHtml = '<button type="button" class="btn-km-edit" title="Sửa Giá KM qua API (tự dò chương trình Giảm giá đang chạy)" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;margin-left:3px;font-size:10.5px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:3px;cursor:pointer;opacity:0.75;vertical-align:middle;">✏️</button>';
+
+      td.innerHTML = `
+        <div class="km-inline-form" style="display:inline-flex;align-items:center;gap:2px;padding:3px;background:#fff1f2;border:1.5px solid #e11d48;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,0.15);position:relative;z-index:10;">
+          <input type="number" min="0" class="km-inline-input" value="${kmCur && kmCur < kmOriginal ? kmCur : ''}" placeholder="Giá KM" style="width:78px;height:22px;padding:0 4px;font-size:12px;font-weight:700;text-align:right;border:1px solid #cbd5e1;border-radius:3px;outline:none;background:#fff;">
+          <button type="button" class="btn small primary btn-km-save" style="height:22px;line-height:20px;padding:0 6px;background:#16a34a;border-color:#16a34a;color:#fff;font-weight:700;font-size:11px;" title="Lưu lên Shopee qua API">✔</button>
+          <button type="button" class="btn small btn-km-cancel" style="height:22px;line-height:20px;padding:0 4px;font-size:11px;" title="Hủy">✕</button>
+        </div>`;
+
+      const kmInput = td.querySelector('.km-inline-input');
+      const kmSave = td.querySelector('.btn-km-save');
+      const kmCancel = td.querySelector('.btn-km-cancel');
+      if (kmInput) { kmInput.focus(); kmInput.select(); }
+      const kmReset = () => { td.innerHTML = kmOldHtml; };
+      if (kmCancel) kmCancel.onclick = (ce) => { ce.stopPropagation(); kmReset(); };
+
+      const kmDoSave = async () => {
+        const price = Number(String(kmInput.value).replace(/[^0-9]/g, ''));
+        if (!price) { hooks.toast('Giá KM phải lớn hơn 0', 'error'); kmInput.focus(); return; }
+        if (kmOriginal && price >= kmOriginal) { hooks.toast('Giá KM phải nhỏ hơn giá gốc ' + money(kmOriginal), 'error'); kmInput.focus(); return; }
+        kmSave.disabled = kmCancel.disabled = kmInput.disabled = true;
+        kmSave.textContent = '⏳';
+        try {
+          let savedPromo = Number(localStorage.getItem('km_promo_id')) || 0;
+          // SP chưa có KM (cột —) → THÊM vào chương trình; đã có KM → sửa giá
+          const isAdd = !(kmCur > 0);
+          const run = (pid) => isAdd
+            ? discount.addItem(kmItemId, kmModelId, price, kmOriginal, pid)
+            : discount.updatePrice(kmItemId, kmModelId, price, kmOriginal, pid || undefined);
+          let r;
+          try {
+            r = await run(isAdd ? savedPromo : savedPromo);
+          } catch (e1) {
+            // Thêm mới cần mã CT; sửa thì tự dò thất bại → hỏi mã chương trình, nhớ lại
+            if (!e1.needPromotionId) throw e1;
+            const ans = prompt((isAdd ? 'Thêm SP vào chương trình KM.' : 'Không tự dò được chương trình KM.') + '\nDán Mã chương trình (số cuối trong link banhang.shopee.vn/portal/marketing/discount/<MÃ>):', savedPromo ? String(savedPromo) : '');
+            const pid = Number(String(ans || '').replace(/[^0-9]/g, ''));
+            if (!pid) { td.innerHTML = kmOldHtml; return; }
+            localStorage.setItem('km_promo_id', String(pid));
+            r = await run(pid);
+          }
+          const apply = (prod) => { const mm = prod && prod.models?.find((x) => Number(x.modelId) === kmModelId); if (mm) mm.promoPrice = price; };
+          apply(state.all.find((x) => Number(x.itemId) === kmItemId));
+          if (typeof sheetState !== 'undefined') apply(sheetState.products.find((x) => Number(x.itemId) === kmItemId));
+          hooks.toast(`✔ ${isAdd ? 'Đã thêm vào KM' : 'Đã đổi Giá KM'} = ${money(price)} (chương trình #${r.promotionId})`, 'success');
+          td.dataset.promo = price;
+          td.innerHTML = `<span class="promo-num" style="color:#e11d48;font-weight:700;">${money(price)}</span>` + kmBtnHtml;
+        } catch (err) {
+          console.error('[discount.update] LỖI — Shopee trả về:', err && err.response ? JSON.stringify(err.response) : err, '| code:', err && err.code);
+          const extra = err && err.response && (err.response.message || err.response.msg || err.response.err_msg || (err.response.data && err.response.data.message));
+          hooks.toast('Lỗi Giá KM: ' + (err && err.message ? err.message : err) + (extra ? ' — ' + extra : ''), 'error');
+          td.innerHTML = kmOldHtml;
+        }
+      };
+      if (kmSave) kmSave.onclick = (se) => { se.stopPropagation(); kmDoSave(); };
+      if (kmInput) kmInput.onkeydown = (ke) => { if (ke.key === 'Enter') { ke.preventDefault(); kmDoSave(); } else if (ke.key === 'Escape') kmReset(); };
+      return;
+    }
+
     const editStockBtn = e.target.closest('.btn-stock-edit') || e.target.closest('.stock-num');
     if (editStockBtn) {
       e.stopPropagation();

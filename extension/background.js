@@ -13,6 +13,7 @@ importScripts("seller-auto/background.js");
 importScripts("clone-schedule/background.js");
 importScripts("sp-sync/background.js");
 importScripts("customers/background.js");
+importScripts("zalo/background.js", "zalo/messages.js", "popup/tabs/zalo_db.js", "zalo/auto.js");
 // AutoIn (TOPCARE – Đọc đơn hàng): tự xác nhận lấy hàng, in phiếu, nạp Wameli, Telegram (extension/autoin/)
 importScripts("autoin/background.js");
 // Auto Chat: chạy ngầm qua API chat, khách là người nhắn cuối thì tự nhắn lại + lập danh sách khách chờ (extension/autochat/)
@@ -4243,8 +4244,9 @@ async function upsertSheetRows(title, rows, keyOf, token, sheetId, ignoreCols = 
     if (!u.res.ok) throw new Error(u.data?.error?.message || `Không cập nhật được sheet ${title}`);
   }
   if (appends.length) {
-    const a = await fetchJsonWithTimeout(`${base}${encodeURIComponent(`${q}!A${old.length + 2}`)}?valueInputOption=USER_ENTERED`, {
-      method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    // Dùng :append để Google tự nới thêm dòng khi sheet hết chỗ (tránh "exceeds grid limits")
+    const a = await fetchJsonWithTimeout(`${base}${encodeURIComponent(`${q}!A1`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ values: appends })
     }, 60000);
     if (!a.res.ok) throw new Error(a.data?.error?.message || `Không thêm được vào sheet ${title}`);

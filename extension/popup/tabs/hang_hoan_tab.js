@@ -792,7 +792,7 @@
         // Cập nhật danh sách gợi ý gian
         if (khoGianDatalist) {
             khoGianDatalist.innerHTML = "";
-            Array.from(uniqueGianSet).sort().forEach(g => {
+            Array.from(uniqueGianSet).sort((a, b) => b.localeCompare(a, 'vi')).forEach(g => {
                 const opt = document.createElement('option');
                 opt.value = g;
                 khoGianDatalist.appendChild(opt);

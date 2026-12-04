@@ -592,3 +592,132 @@ export const flashSale = {
     });
   }
 };
+
+// ---------- Khuyến mãi (Giảm giá / Discount) ----------
+// Sửa Giá KM = cập nhật giá trong chương trình Giảm giá đang chạy chứa SKU đó.
+// Shopee lưu: promotion_price = giá VND × 100000 ; percent_off = (1 − giáKM/giáGốc) × 10.000.000
+const DC = '/api/marketing/v4/discount';
+const PRICE_SCALE = 100000;      // VND → đơn vị Shopee
+const PERCENT_SCALE = 10000000;  // tỉ lệ giảm → đơn vị Shopee
+
+const pickArr = (o, keys) => {
+  for (const k of keys) { const v = o && o[k]; if (Array.isArray(v) && v.length) return v; }
+  return [];
+};
+
+let _dcMap = null; // Map('itemId|modelId' -> { promotionId }) ; cache trong phiên
+
+export const discount = {
+  // Danh sách chương trình Giảm giá đang chạy (ongoing). Trả [{ promotionId, name }]
+  async ongoing() {
+    let d;
+    try {
+      d = await request('GET', `${DC}/get_discount_list/`, { params: { status: 1, page_no: 1, page_size: 100, need_cnt: true } });
+    } catch (e) {
+      d = await request('GET', `${DC}/get_discount_list/`, { params: { discount_status: 1, offset: 0, limit: 100 } });
+    }
+    const list = pickArr(d || {}, ['discount_list', 'list', 'discounts', 'promotion_list']);
+    if (!list.length) console.warn('[discount.ongoing] response không nhận ra cấu trúc, gửi lại cho dev:', JSON.stringify(d));
+    return list.map((x) => ({
+      promotionId: Number(x.promotion_id || x.promotionid || x.id || 0),
+      name: x.discount_name || x.name || '',
+    })).filter((x) => x.promotionId);
+  },
+
+  // Các SKU trong 1 chương trình. Trả [{ itemId, modelId }]
+  async items(promotionId) {
+    let d;
+    try {
+      d = await request('GET', `${DC}/get_discount_items_aggregated/`, { params: { promotion_id: promotionId, offset: 0, limit: 500 } });
+    } catch (e) {
+      d = await request('GET', `${DC}/get_discount_items_aggregated/`, { params: { promotionid: promotionId, page_no: 1, page_size: 500 } });
+    }
+    const arr = pickArr(d || {}, ['item_list', 'items', 'list', 'discount_item_list', 'product_list']);
+    if (!arr.length) console.warn('[discount.items] response không nhận ra cấu trúc, gửi lại cho dev:', JSON.stringify(d));
+    const out = [];
+    for (const it of arr) {
+      const itemId = Number(it.item_id || it.itemid || it.id || 0);
+      const models = pickArr(it, ['model_list', 'models', 'model_infos']);
+      if (models.length) models.forEach((m) => out.push({ itemId, modelId: Number(m.model_id || m.modelid || m.id || 0) }));
+      else out.push({ itemId, modelId: Number(it.model_id || 0) });
+    }
+    return out;
+  },
+
+  // Dựng bản đồ SKU → promotionId từ tất cả chương trình đang chạy (cache trong phiên)
+  async buildMap(force = false) {
+    if (_dcMap && !force) return _dcMap;
+    const map = new Map();
+    const progs = await this.ongoing();
+    for (const p of progs) {
+      try {
+        const items = await this.items(p.promotionId);
+        for (const it of items) map.set(`${it.itemId}|${it.modelId}`, { promotionId: p.promotionId });
+      } catch (e) { console.warn('[discount.buildMap] lỗi đọc chương trình', p.promotionId, e); }
+    }
+    _dcMap = map;
+    return map;
+  },
+
+  // Tìm chương trình KM đang chạy chứa SKU này
+  async findPromotion(itemId, modelId) {
+    const map = await this.buildMap();
+    return map.get(`${Number(itemId)}|${Number(modelId || 0)}`)
+      || map.get(`${Number(itemId)}|0`) || null;
+  },
+
+  // Sửa Giá KM của 1 SKU. priceVnd = giá KM mới (VND), originalVnd = giá gốc (để tính % giảm).
+  // promotionId (tuỳ chọn): nếu truyền → dùng thẳng chương trình này, bỏ qua tự dò.
+  async updatePrice(itemId, modelId, priceVnd, originalVnd, promotionId) {
+    const price = Math.max(0, Math.round(priceVnd));
+    const original = Math.max(0, Math.round(originalVnd || 0));
+    if (!price) throw new Error('Giá KM phải lớn hơn 0');
+    if (original && price >= original) throw new Error('Giá KM phải thấp hơn giá gốc');
+
+    let promoId = Number(promotionId) || 0;
+    if (!promoId) {
+      const found = await this.findPromotion(itemId, modelId);
+      if (!found) { const e = new Error('SKU này không nằm trong chương trình Giảm giá nào đang chạy (hoặc chưa đọc được danh sách). Hãy nhập Mã chương trình.'); e.needPromotionId = true; throw e; }
+      promoId = found.promotionId;
+    }
+
+    const entry = {
+      item_id: Number(itemId),
+      model_id: Number(modelId || 0),
+      promotion_price: price * PRICE_SCALE,
+      status: 1, // 1 = SP đang tham gia KM (thiếu field này Shopee báo "status error")
+    };
+    if (original) entry.percent_off = Math.round((1 - price / original) * PERCENT_SCALE);
+
+    const res = await request('POST', `${DC}/update_seller_discount_items/`, {
+      body: { promotion_id: promoId, discount_model_list: [entry] },
+    });
+    _dcMap = null; // giá đổi → bỏ cache để lần sau đọc lại
+    return { promotionId: promoId, price, response: res };
+  },
+
+  // Thêm 1 SKU (chưa có KM) vào chương trình Giảm giá. Bắt buộc có promotionId.
+  async addItem(itemId, modelId, priceVnd, originalVnd, promotionId) {
+    const price = Math.max(0, Math.round(priceVnd));
+    const original = Math.max(0, Math.round(originalVnd || 0));
+    const promoId = Number(promotionId) || 0;
+    if (!price) throw new Error('Giá KM phải lớn hơn 0');
+    if (original && price >= original) throw new Error('Giá KM phải thấp hơn giá gốc');
+    if (!promoId) { const e = new Error('Cần Mã chương trình để thêm SP vào KM.'); e.needPromotionId = true; throw e; }
+
+    const entry = {
+      item_id: Number(itemId),
+      model_id: Number(modelId || 0),
+      promotion_price: price * PRICE_SCALE,
+      status: 1,
+    };
+    if (original) entry.percent_off = Math.round((1 - price / original) * PERCENT_SCALE);
+
+    // Shopee dùng chính update_seller_discount_items để thêm SP mới (không có endpoint add_ riêng)
+    const res = await request('POST', `${DC}/update_seller_discount_items/`, {
+      body: { promotion_id: promoId, discount_model_list: [entry] },
+    });
+    _dcMap = null;
+    return { promotionId: promoId, price, response: res };
+  },
+};

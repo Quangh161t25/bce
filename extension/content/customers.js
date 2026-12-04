@@ -166,3 +166,39 @@
   loadRows(false);
   setInterval(() => { if (onList()) loadRows(false); }, 120e3);
 })();
+
+// Ô "Chọn tất cả" ở hàng tiêu đề danh sách đơn: tích / bỏ tích mọi ô chọn đơn (shopee-qlsp-bulk-checkbox)
+(() => {
+  if (window.top !== window || window.__qlspCheckAll) return;
+  window.__qlspCheckAll = true;
+  const boxes = () => [...document.querySelectorAll('input.shopee-qlsp-bulk-checkbox')];
+  function sync() {
+    const all = document.getElementById('qlsp-check-all');
+    if (!all) return;
+    const b = boxes();
+    const n = b.filter((x) => x.checked).length;
+    all.checked = b.length > 0 && n === b.length;
+    all.indeterminate = n > 0 && n < b.length;
+    const lb = document.getElementById('qlsp-check-all-n');
+    const txt = n ? `(${n})` : '';
+    if (lb && lb.textContent !== txt) lb.textContent = txt;
+  }
+  function mount() {
+    if (!/^\/portal\/sale\/order\/?$/.test(location.pathname) || document.getElementById('qlsp-check-all')) return;
+    const th = [...document.querySelectorAll('div,span,th')].find((e) => e.childElementCount === 0 && e.textContent.trim() === 'Thao tác' && e.getBoundingClientRect().width > 0);
+    if (!th || !boxes().length) return;
+    const wrap = document.createElement('label');
+    wrap.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer;font-weight:600;color:#ee4d2d;white-space:nowrap';
+    wrap.innerHTML = '<input type="checkbox" id="qlsp-check-all" style="transform:scale(1.4);cursor:pointer;margin:0"> Chọn tất cả <span id="qlsp-check-all-n"></span>';
+    th.parentNode.insertBefore(wrap, th);
+    wrap.querySelector('input').addEventListener('change', (e) => {
+      const on = e.target.checked;
+      boxes().forEach((x) => { if (x.checked !== on) { x.checked = on; x.dispatchEvent(new Event('change', { bubbles: true })); } });
+      sync();
+    });
+    sync();
+  }
+  document.addEventListener('change', (e) => { if (e.target.classList && e.target.classList.contains('shopee-qlsp-bulk-checkbox')) sync(); }, true);
+  let t = null;
+  new MutationObserver(() => { if (!t) t = setTimeout(() => { t = null; mount(); sync(); }, 600); }).observe(document.documentElement, { childList: true, subtree: true });
+})();

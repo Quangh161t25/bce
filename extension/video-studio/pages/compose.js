@@ -165,7 +165,7 @@
     return;
   }
   st.campaigns = await Store.listCampaigns(st.shop.shopId);
-  $('#campaignList').innerHTML = st.campaigns.map((c) => `<option value="${esc(c.name)}"></option>`).join('');
+  $('#campaignList').innerHTML = [...st.campaigns].sort((a, b) => b.name.localeCompare(a.name, 'vi')).map((c) => `<option value="${esc(c.name)}"></option>`).join('');
 
   if (st.editId) {
     const it = await Store.getItem(st.editId);

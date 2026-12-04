@@ -463,7 +463,7 @@ function filterDsSpSuggestions(query, limit = 25) {
   }
 
   if (!q) {
-    return dsSpList.slice(0, limit);
+    return [...dsSpList].sort((a, b) => b.sku.localeCompare(a.sku, 'vi')).slice(0, limit);
   }
 
   // Tìm theo mã SKU HOẶC tên SP (vd gõ "LK-8924" / "lk8924" / "bếp từ 8924" → ra mã LK59-BK-00).
@@ -479,12 +479,12 @@ function filterDsSpSuggestions(query, limit = 25) {
     const hayCompact = compact(hay);
     const ok = tokens.every((t) => hay.includes(t) || (compact(t) && hayCompact.includes(compact(t))));
     if (!ok) continue;
-    // Khớp mã SKU lên trước, khớp theo tên xếp sau
+    // Gom kết quả khớp mã và tên, rồi sắp xếp SKU Z–A trước khi giới hạn.
     const skuHit = tokens.every((t) => compact(skuNorm + parentNorm).includes(compact(t)));
     (skuHit ? exact : byName).push(item);
-    if (exact.length >= limit) break;
+
   }
-  return exact.concat(byName).slice(0, limit);
+  return exact.concat(byName).sort((a, b) => b.sku.localeCompare(a.sku, 'vi')).slice(0, limit);
 }
 
 function getOrCreateSkuDropdown() {
@@ -1374,7 +1374,7 @@ async function loadCaiDatCover(gian = currentMaGian, forceReload = false) {
 
     const dl = $('#cloneMaGianList');
     if (dl && gianList.length > 0) {
-      dl.innerHTML = gianList.map((g) => `<option value="${g}"></option>`).join('');
+      dl.innerHTML = [...gianList].sort((a, b) => b.localeCompare(a, 'vi')).map((g) => `<option value="${g}"></option>`).join('');
     }
 
     caiDatCoverUrl = coverUrl;

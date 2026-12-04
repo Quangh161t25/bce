@@ -301,7 +301,7 @@
     st.shop = await Shopee.api.getShop();
     $('#shopLine').innerHTML = `Shop đang đăng nhập: <b>${esc(st.shop.shopName || st.shop.shopId)}</b>`;
     st.campaigns = await Store.listCampaigns(st.shop.shopId);
-    $('#campList').innerHTML = st.campaigns.map((c) => `<option value="${esc(c.name)}"></option>`).join('');
+    $('#campList').innerHTML = [...st.campaigns].sort((a, b) => b.name.localeCompare(a.name, 'vi')).map((c) => `<option value="${esc(c.name)}"></option>`).join('');
   } catch (e) {
     $('#shopLine').innerHTML = `<span class="err-msg">${esc(errText(e))}</span>`;
   }

@@ -17,6 +17,7 @@
   <div class="group-switcher">
     <button type="button" class="group-switch-btn active" id="btn-group-1" data-group="1">Nhóm 1</button>
     <button type="button" class="group-switch-btn" id="btn-group-2" data-group="2">Nhóm 2</button>
+    <button type="button" class="group-switch-btn" id="btn-group-3" data-group="3">Nhóm 3</button>
   </div>
 
   <div class="tab-group-btns" id="tab-group-btns-1">
@@ -52,6 +53,11 @@
     <button class="tab-btn" data-tab="tab-km">KM</button>
     <button class="tab-btn" data-tab="tab-nhieu-don-hang">Nhiều đơn hàng</button>
     <button class="tab-btn" data-tab="tab-roas-that" style="background: linear-gradient(135deg, #1b2a5a, #2b4594); color: white; font-weight: bold;">ROAS Thật</button>
+  </div>
+
+  <div class="tab-group-btns" id="tab-group-btns-3" style="display: none;">
+    <button class="tab-btn" data-tab="tab-zalo-bb">Lo BB</button>
+    <button class="tab-btn" data-tab="tab-zalo-tn">Lo TN</button>
   </div>
 
   <button class="tab-btn" data-tab="tab-flash-sale" style="display: none;">Flash Sale</button>
@@ -739,6 +745,54 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
       <iframe id="autoin-iframe" title="AutoIn"></iframe>
     </div>
   </section>
+</div>
+
+<style>
+  #tab-zalo-bb button, #tab-zalo-tn button { width: auto; min-height: 30px; margin: 0; position: static; display: inline-block; }
+  #zbb-clear, #ztn-clear { padding: 6px 10px; border-radius: 6px; cursor: pointer; color: #b91c1c !important; background: #fff !important; border: 1px solid #fca5a5 !important; }
+  #zbb-open, #zbb-load, #ztn-load, #ztn-auto-now, #ztn-open-sheet { color: #0f172a !important; background: #fff !important; border: 1px solid #cbd5e1 !important; }
+  #zbb-fetch, #ztn-fetch { color: #fff !important; background: #0068ff !important; }
+</style>
+<div id="tab-zalo-bb" class="tab-content" hidden>
+  <h2 style="color:#0068ff;font-size:13px;margin:0 0 6px">💬 Lo BB – Danh sách bạn bè</h2>
+  <p style="font-size:11px;color:#475569;margin:0 0 8px">Chỉ cần mở <b>chat.zalo.me</b> (đã đăng nhập) rồi bấm nút bên dưới. Công cụ gọi API Zalo bằng phiên đăng nhập sẵn có (không cuộn, không mở Danh bạ) rồi lưu vào sheet <b>ZALO_BAN_BE</b>.</p>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+    <button type="button" id="zbb-open" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer">Mở Zalo</button>
+    <button type="button" id="zbb-fetch" style="padding:6px 10px;border:0;border-radius:6px;background:#0068ff;color:#fff;font-weight:700;cursor:pointer">⬇ Lấy bạn bè &amp; lưu sheet</button>
+    <button type="button" id="zbb-load" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer">↻ Xem từ sheet</button>
+    <button type="button" id="zbb-clear" title="Xóa nội dung đang hiển thị để lấy lại từ đầu (không xóa sheet)">🗑 Xóa nội dung</button>
+  </div>
+  <input type="text" id="zbb-search" placeholder="Tìm tên…" style="width:100%;box-sizing:border-box;padding:5px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:4px;margin-bottom:6px">
+  <div id="zbb-status" style="font-size:11px;color:#334155;margin-bottom:6px"></div>
+  <div id="zbb-list" style="max-height:420px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px"></div>
+</div>
+
+<div id="tab-zalo-tn" class="tab-content" hidden>
+  <h2 style="color:#0068ff;font-size:13px;margin:0 0 6px">💬 Lo TN – Tin nhắn Zalo</h2>
+  <p style="font-size:11px;color:#475569;margin:0 0 8px">Mở <b>chat.zalo.me</b> và đăng nhập. Công cụ gọi API Zalo lấy các cuộc trò chuyện mới nhất (người và nhóm) và các tin mới nhất mỗi cuộc, không cuộn, không mở hội thoại rồi lưu vào sheet <b>ZALO_TIN_NHAN</b>.</p>
+  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:12px">
+    <label>Số cuộc gần nhất <input type="number" id="ztn-convs" value="10" min="1" max="100" style="width:50px"></label>
+    <label title="0 = lấy tất cả tin của mỗi cuộc">Tin / cuộc (0 = tất cả) <input type="number" id="ztn-msgs" value="0" min="0" max="5000" style="width:50px"></label>
+  </div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+    <button type="button" id="ztn-fetch" style="padding:6px 10px;border:0;border-radius:6px;background:#0068ff;color:#fff;font-weight:700;cursor:pointer">⬇ Lấy tin nhắn &amp; lưu sheet</button>
+    <button type="button" id="ztn-load" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer">↻ Xem từ sheet</button>
+    <button type="button" id="ztn-clear" title="Xóa nội dung đang hiển thị để lấy lại từ đầu (không xóa sheet)">🗑 Xóa nội dung</button>
+  </div>
+  <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <label style="display:flex;align-items:center;gap:4px;font-weight:700;color:#1d4ed8;cursor:pointer"><input type="checkbox" id="ztn-auto"> ⏱ Tự động lấy lại mỗi</label>
+      <input type="number" id="ztn-auto-min" value="10" min="1" max="1440" style="width:55px"> phút
+      <label style="display:flex;align-items:center;gap:3px"><input type="checkbox" id="ztn-auto-tn" checked> Tin nhắn</label>
+      <label style="display:flex;align-items:center;gap:3px"><input type="checkbox" id="ztn-auto-bb" checked> Bạn bè</label>
+      <button type="button" id="ztn-auto-now" style="padding:3px 8px;font-size:11px">Chạy ngay</button>
+      <button type="button" id="ztn-open-sheet" style="padding:3px 8px;font-size:11px">📄 Mở sheet</button>
+    </div>
+    <div id="ztn-countdown" style="font-size:13px;font-weight:700;color:#1d4ed8;margin-top:4px"></div>
+    <div id="ztn-auto-stat" style="font-size:11px;color:#475569;margin-top:4px"></div>
+  </div>
+  <div id="ztn-status" style="font-size:11px;color:#334155;margin-bottom:6px"></div>
+  <div id="ztn-list" style="max-height:440px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px;font-size:12px"></div>
 </div>
 
 <div id="tab-notes" class="tab-content" hidden>
@@ -2058,7 +2112,10 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
 <p id="save-config-status" style="margin-top: 8px; margin-bottom: 0; font-size: 12px; color: #22c55e; font-weight: bold;"></p>
 <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 0.9fr); gap: 8px; align-items: stretch; margin-top: 12px;">
 <p id="sheet-home-b2" style="margin: 0; font-size: 13px; font-weight: bold; padding: 8px; background: white; border-radius: 4px; border: 1px solid #cbd5e1; min-width: 0; overflow-wrap: anywhere;"></p>
-<p id="saved-spreadsheet-id" style="margin: 0; font-size: 12px; font-weight: bold; padding: 8px; background: white; border-radius: 4px; border: 2px solid #ef4444; color: #1e293b; min-width: 0; overflow-wrap: anywhere;"></p>
+<div id="saved-spreadsheet-id" style="display:flex;gap:6px;align-items:stretch;min-width:0">
+  <button type="button" id="btn-copy-sheet-link" class="ghost" style="flex:1;padding:6px 8px;font-size:12px;font-weight:700" title="Sao chép link Google Sheet đang dùng">📋 Sao chép GG Sheet</button>
+  <button type="button" id="btn-open-sheet" style="flex:1;padding:6px 8px;font-size:12px;font-weight:700;background:#16a34a;color:#fff;border:none;border-radius:4px" title="Mở Google Sheet đang dùng trong tab mới">↗ Mở GG Sheet</button>
+</div>
 </div>
 </div>
 <div id="wameli-account-section" style="margin-bottom: 20px; padding: 12px; background: #eff6ff; border-radius: 8px; border: 1px solid #bfdbfe;">
@@ -2201,6 +2258,9 @@ Kết quả trả về sẽ tự động định dạng bằng HTML cơ bản (&
 <script src="tabs/roas_that_tab.js"></script>
 <script src="tabs/open_web.js"></script>
 <script src="tabs/notes_tab.js"></script>
+<script src="tabs/zalo_db.js"></script>
+<script src="tabs/zalo_bb_tab.js"></script>
+<script src="tabs/zalo_tn_tab.js"></script>
   <script src="../lib/table-tools.js"></script>
   <script src="../errors/badge.js"></script>
 </body>

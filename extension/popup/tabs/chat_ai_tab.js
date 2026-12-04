@@ -869,6 +869,7 @@ QUY TẮC BẮT BUỘC TRẢ LỜI:
       return;
     }
 
+    filtered = [...filtered].sort((a, b) => b.text.localeCompare(a.text, 'vi'));
     templatesContainer.innerHTML = filtered.map((item, idx) => {
       const isCustom = item.isCustom;
       const customBadge = isCustom ? `<span style="background:#dcfce7; color:#15803d; padding:1px 4px; border-radius:3px; font-size:9px; font-weight:bold; flex-shrink:0;">Tùy chỉnh</span>` : `<span style="background:#f1f5f9; color:#475569; padding:1px 4px; border-radius:3px; font-size:9px; flex-shrink:0;">Sheet</span>`;

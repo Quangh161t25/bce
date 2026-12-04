@@ -133,10 +133,27 @@ function updateSavedSpreadsheetIdDisplay(savedId) {
   const display = document.getElementById("saved-spreadsheet-id");
   if (!display) return;
 
+  // Ô hiển thị ID cũ được thay bằng 2 nút: Sao chép link / Mở Google Sheet
   const id = savedId ? String(savedId).trim() : "";
-  display.textContent = id ? `Google Spreadsheet ID da luu: ${id}` : "Google Spreadsheet ID da luu: (chua co trong storage)";
-  display.title = id || "customSpreadsheetId dang rong";
-  display.style.color = id ? "#1e293b" : "#ef4444";
+  display.dataset.sheetId = id;
+  const link = id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : "";
+  const copyBtn = document.getElementById("btn-copy-sheet-link");
+  const openBtn = document.getElementById("btn-open-sheet");
+  [copyBtn, openBtn].forEach((b) => { if (b) { b.disabled = !id; b.style.opacity = id ? "1" : ".5"; } });
+  if (copyBtn && !copyBtn.dataset.bound) {
+    copyBtn.dataset.bound = "1";
+    copyBtn.addEventListener("click", async () => {
+      const cur = display.dataset.sheetId;
+      if (!cur) return;
+      await navigator.clipboard.writeText(`https://docs.google.com/spreadsheets/d/${cur}/edit`);
+      const t = copyBtn.textContent; copyBtn.textContent = "✔ Đã copy link"; setTimeout(() => { copyBtn.textContent = t; }, 1500);
+    });
+  }
+  if (openBtn && !openBtn.dataset.bound) {
+    openBtn.dataset.bound = "1";
+    openBtn.addEventListener("click", () => { const cur = display.dataset.sheetId; if (cur) chrome.tabs.create({ url: `https://docs.google.com/spreadsheets/d/${cur}/edit` }); });
+  }
+  display.title = link || "Chưa lưu Google Spreadsheet ID";
 }
 
 function loadSavedSpreadsheetIdDisplay() {
@@ -2508,7 +2525,7 @@ async function searchInSheet(query) {
     }
 
     if (!trimmedQuery) {
-      renderSearchResults(products.slice(0, 50));
+      renderSearchResults([...products].sort((a, b) => String(b.id || '').localeCompare(String(a.id || ''), 'vi')).slice(0, 50));
       return;
     }
 
@@ -2518,7 +2535,7 @@ async function searchInSheet(query) {
       return searchTerms.every(term => text.includes(term));
     });
 
-    renderSearchResults(filtered.slice(0, 50));
+    renderSearchResults(filtered.sort((a, b) => String(b.id || '').localeCompare(String(a.id || ''), 'vi')).slice(0, 50));
   } catch (error) {
     console.error(error);
     if (searchId === latestSheetSearchId) {
@@ -6000,7 +6017,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           
           const keyList = document.getElementById("gemini-api-keys-list");
           if (keyList) {
-              keyList.innerHTML = geminiConfigState.apiKeys.map(k => `<option value="${escapeGeminiText(k)}">`).join('');
+              keyList.innerHTML = [...geminiConfigState.apiKeys].sort((a, b) => b.localeCompare(a, 'vi')).map(k => `<option value="${escapeGeminiText(k)}">`).join('');
           }
           
           // Load XKiro settings
@@ -6037,7 +6054,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       
       const keyList = document.getElementById("gemini-api-keys-list");
       if (keyList) {
-          keyList.innerHTML = geminiConfigState.apiKeys.map(k => `<option value="${escapeGeminiText(k)}">`).join('');
+          keyList.innerHTML = [...geminiConfigState.apiKeys].sort((a, b) => b.localeCompare(a, 'vi')).map(k => `<option value="${escapeGeminiText(k)}">`).join('');
       }
       
       setGeminiStatus("Dang luu...", "#f59e0b");
@@ -6286,22 +6303,19 @@ const GRP2_TAB_IDS = new Set([
   "tab-images", "tab-print", "tab-km", "tab-nhieu-don-hang", "tab-roas-that"
 ]);
 
+const GRP3_TAB_IDS = new Set(["tab-zalo-bb", "tab-zalo-tn"]);
+
 function switchTabGroup(groupNumber, autoClickFirst = false) {
-  const btn1 = document.getElementById("btn-group-1");
-  const btn2 = document.getElementById("btn-group-2");
-  const grp1Btns = document.getElementById("tab-group-btns-1");
-  const grp2Btns = document.getElementById("tab-group-btns-2");
-
-  const isGrp1 = (groupNumber === 1 || groupNumber === "1");
-
-  if (btn1) btn1.classList.toggle("active", isGrp1);
-  if (btn2) btn2.classList.toggle("active", !isGrp1);
-
-  if (grp1Btns) grp1Btns.style.display = isGrp1 ? "flex" : "none";
-  if (grp2Btns) grp2Btns.style.display = isGrp1 ? "none" : "flex";
+  const g = String(groupNumber);
+  [1, 2, 3].forEach((n) => {
+    const on = String(n) === g;
+    document.getElementById("btn-group-" + n)?.classList.toggle("active", on);
+    const box = document.getElementById("tab-group-btns-" + n);
+    if (box) box.style.display = on ? "flex" : "none";
+  });
 
   if (autoClickFirst) {
-    const targetGrp = isGrp1 ? grp1Btns : grp2Btns;
+    const targetGrp = document.getElementById("tab-group-btns-" + g);
     if (targetGrp) {
       const activeInGrp = targetGrp.querySelector(".tab-btn.active");
       if (!activeInGrp) {
@@ -6313,11 +6327,9 @@ function switchTabGroup(groupNumber, autoClickFirst = false) {
 }
 
 function syncGroupForTab(tabId) {
-  if (GRP2_TAB_IDS.has(tabId)) {
-    switchTabGroup(2, false);
-  } else {
-    switchTabGroup(1, false);
-  }
+  if (GRP3_TAB_IDS.has(tabId)) switchTabGroup(3, false);
+  else if (GRP2_TAB_IDS.has(tabId)) switchTabGroup(2, false);
+  else switchTabGroup(1, false);
 }
 
 const switchToTab = (tabId) => {
@@ -6383,6 +6395,7 @@ chrome.storage.local.get('qlsp_open_tab').then((s) => setTimeout(() => openReque
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.qlsp_open_tab?.newValue) openRequestedTab(c.qlsp_open_tab.newValue); });
 document.getElementById("btn-group-1")?.addEventListener("click", () => switchTabGroup(1, true));
 document.getElementById("btn-group-2")?.addEventListener("click", () => switchTabGroup(2, true));
+document.getElementById("btn-group-3")?.addEventListener("click", () => switchTabGroup(3, true));
 
 
 
@@ -7771,7 +7784,7 @@ document.getElementById('btn-export-flash-sale')?.addEventListener('click', asyn
       const filtered = products.filter(p => 
         (p.id && p.id.toLowerCase().includes(val)) || 
         (p.name && p.name.toLowerCase().includes(val))
-      ).slice(0, 10);
+      ).sort((a, b) => String(b.id || '').localeCompare(String(a.id || ''), 'vi')).slice(0, 10);
 
       if (filtered.length === 0) {
         dropdown.innerHTML = '<div class="id-suggest-empty">Không tìm thấy sản phẩm</div>';
@@ -8243,6 +8256,8 @@ window.hideAllTabsExceptSettings = function() {
         if (switcher) switcher.style.display = "none";
         const grp2Btns = document.getElementById("tab-group-btns-2");
         if (grp2Btns) grp2Btns.style.display = "none";
+        const grp3Btns = document.getElementById("tab-group-btns-3");
+        if (grp3Btns) grp3Btns.style.display = "none";
         const grp1Btns = document.getElementById("tab-group-btns-1");
         if (grp1Btns) grp1Btns.style.display = "flex";
         if (settingsBtn) settingsBtn.click();
@@ -8311,7 +8326,7 @@ window.fetchGianSuggestions = async function() {
               
               if (datalist) {
                   datalist.innerHTML = "";
-                  uniqueGians.forEach(gian => {
+                  [...uniqueGians].sort((a, b) => b.localeCompare(a, 'vi')).forEach(gian => {
                       const option = document.createElement("option");
                       option.value = gian;
                       datalist.appendChild(option);
@@ -8405,6 +8420,7 @@ document.addEventListener("DOMContentLoaded", () => {
                       const option = document.createElement("option");
                       option.value = maGian;
                       datalist.appendChild(option);
+                      [...datalist.options].sort((a, b) => b.value.localeCompare(a.value, 'vi')).forEach(o => datalist.appendChild(o));
                   }
                   setTimeout(() => { if (gianStatus) gianStatus.textContent = ""; }, 3000);
               } else {

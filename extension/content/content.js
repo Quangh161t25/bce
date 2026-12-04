@@ -1425,6 +1425,41 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
   }
   window.setInterval(toggleBulkExcelBtn, 500);
 
+  // "Chọn tất cả" ở hàng tiêu đề danh sách đơn → tích/bỏ tích mọi ô chọn đơn để tải Excel (nút XLS)
+  function injectSelectAllOrders() {
+    if (!isOrderListPage()) return;
+    const boxes = () => Array.from(document.querySelectorAll("input.shopee-qlsp-bulk-checkbox"));
+    let wrap = document.getElementById("shopee-qlsp-select-all");
+    if (!wrap) {
+      // Ô tiêu đề "Đơn vị vận chuyển" của bảng (không phải ô lọc phía trên)
+      const head = Array.from(document.querySelectorAll("div, span, th"))
+        .find((el) => el.childElementCount === 0 && el.textContent.trim() === "Đơn vị vận chuyển" && !el.closest("form, .eds-select, .eds-selector, [class*='filter']"));
+      if (!head) return;
+      wrap = document.createElement("label");
+      wrap.id = "shopee-qlsp-select-all";
+      wrap.title = "Tích / bỏ tích tất cả đơn trên trang để tải Excel (nút XLS)";
+      wrap.style.cssText = "display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding:0 12px;cursor:pointer;font-weight:600;color:#ee4d2d;white-space:nowrap;user-select:none";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.style.cssText = "transform:scale(1.4);cursor:pointer;margin:0";
+      const txt = document.createElement("span");
+      txt.textContent = "Chọn tất cả";
+      wrap.append(cb, txt);
+      cb.addEventListener("change", () => {
+        boxes().forEach((b) => { if (b.checked !== cb.checked) { b.checked = cb.checked; b.dispatchEvent(new Event("change", { bubbles: true })); } });
+      });
+      wrap.style.marginLeft = "16px";
+      head.insertAdjacentElement("afterend", wrap);
+    }
+    // Đồng bộ trạng thái theo các ô đơn (tích hết / một phần / chưa tích)
+    const cb = wrap.querySelector("input");
+    const all = boxes(), on = all.filter((b) => b.checked).length;
+    cb.checked = all.length > 0 && on === all.length;
+    cb.indeterminate = on > 0 && on < all.length;
+    wrap.querySelector("span").textContent = on ? `Chọn tất cả (${on}/${all.length})` : "Chọn tất cả";
+  }
+  window.setInterval(injectSelectAllOrders, 700);
+
 
 
   function isAwbPrintPage() {
@@ -5793,16 +5828,329 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     }
   }
 
+  // ===== Sửa KM: popup sửa SKU / Giá KM / Tồn kho ngay trên trang Danh sách sản phẩm =====
+  const KM_PRICE_SCALE = 100000, KM_PERCENT_SCALE = 10000000, KM_DC = "/api/marketing/v4/discount";
+  let _kmDcMap = null; // Map('itemId|modelId' -> { promotionId, price }) — cache trong phiên
+
+  const kmCds = () => (document.cookie.match(/SPC_CDS=([^;]+)/) || [])[1] || "";
+  async function kmGet(path, params = {}) {
+    const qs = new URLSearchParams({ SPC_CDS: kmCds(), SPC_CDS_VER: "2", version: "3.1.0" });
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+    const r = await fetch(`${path}?${qs}`, { credentials: "include", headers: { Accept: "application/json" } });
+    const j = await r.json().catch(() => null);
+    const code = j && (j.code ?? j.error ?? 0);
+    if (code) { const e = new Error(j.message || j.msg || j.err_msg || `Shopee lỗi code ${code}`); e.code = code; e.response = j; throw e; }
+    return j ? j.data : null;
+  }
+  async function kmPost(path, body) {
+    const qs = new URLSearchParams({ SPC_CDS: kmCds(), SPC_CDS_VER: "2", version: "3.1.0" });
+    const r = await fetch(`${path}?${qs}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => null);
+    const code = j && (j.code ?? j.error ?? 0);
+    if (code) { const e = new Error(j.message || j.msg || j.err_msg || `Shopee lỗi code ${code}`); e.code = code; e.response = j; throw e; }
+    return j ? j.data : j;
+  }
+  const kmPriceVnd = (raw) => { const n = Number(raw) || 0; return n > 1e7 ? Math.round(n / KM_PRICE_SCALE) : Math.round(n); };
+  const kmFmt = (n) => (Number(n) || 0).toLocaleString("vi-VN") + "đ";
+
+  // Đọc phân loại của 1 SP: [{ modelId, name, sku, price, stock, image, tierIndex }]
+  async function kmGetModels(itemId) {
+    const d = await kmGet("/api/v3/product/get_product_info", { product_id: itemId, is_draft: false });
+    const p = d && (d.product_info || d.item || d.product || d);
+    if (!p) throw new Error("Không đọc được sản phẩm #" + itemId);
+    const tiers = Array.isArray(p.tier_variation) ? p.tier_variation : [];
+    const toUrl = (h) => h ? (String(h).startsWith("http") ? h : `https://cf.shopee.vn/file/${h}`) : "";
+    const optImg = (ti) => {
+      // Ảnh phân loại: tier_variation[0].images[tier_index[0]] (hash song song với options)
+      if (!tiers.length || !Array.isArray(ti) || ti.length === 0) return "";
+      const imgs = tiers[0] && tiers[0].images;
+      return Array.isArray(imgs) ? toUrl(imgs[ti[0]]) : "";
+    };
+    const tierName = (ti) => {
+      if (!tiers.length || !Array.isArray(ti)) return "";
+      return ti.map((idx, lvl) => (tiers[lvl] && tiers[lvl].options && tiers[lvl].options[idx]) || "").filter(Boolean).join(", ");
+    };
+    const pImg = toUrl(Array.isArray(p.images) ? p.images[0] : p.images);
+    const list = Array.isArray(p.model_list) && p.model_list.length ? p.model_list : [{ id: 0, tier_index: [], sku: p.parent_sku, name: "", price_info: p.price_info, stock_detail: p.stock_detail }];
+    return list.map((m) => {
+      const ti = m.tier_index || [];
+      const pi = m.price_info || {};
+      const ssi = m.stock_detail && Array.isArray(m.stock_detail.seller_stock_info) ? m.stock_detail.seller_stock_info : [];
+      const stock = ssi.length
+        ? ssi.filter((l) => !l.is_disabled).reduce((a, l) => a + (parseInt(l.sellable_stock, 10) || 0), 0)
+        : (parseInt((m.stock_detail && m.stock_detail.total_available_stock) ?? m.stock ?? m.normal_stock, 10) || 0);
+      const price = Math.round(parseFloat(pi.input_normal_price ?? pi.normal_price) || 0);
+      const promo = Math.round(parseFloat(pi.input_promotion_price ?? pi.promotion_price) || 0);
+      return {
+        modelId: Number(m.id ?? m.model_id ?? 0),
+        name: (m.name && String(m.name).trim()) || tierName(ti) || "Mặc định",
+        sku: String(m.sku || "").trim(),
+        price,
+        promo: (promo > 0 && promo < price) ? promo : 0, // Giá KM (giá sau giảm) nếu đang có
+        stock,
+        image: optImg(ti) || pImg || "",
+        tierIndex: ti,
+      };
+    });
+  }
+
+  // Bản đồ SKU -> { promotionId, price } từ các chương trình Giảm giá đang chạy
+  async function kmBuildDcMap(force = false) {
+    if (_kmDcMap && !force) return _kmDcMap;
+    const map = new Map();
+    let progs = [];
+    try {
+      const d = await kmGet(`${KM_DC}/get_discount_list/`, { status: 1, page_no: 1, page_size: 100, need_cnt: true }).catch(() =>
+        kmGet(`${KM_DC}/get_discount_list/`, { discount_status: 1, offset: 0, limit: 100 }));
+      progs = (d && (d.discount_list || d.list || d.discounts || d.promotion_list)) || [];
+    } catch (e) { console.warn("[km] get_discount_list lỗi", e); }
+    for (const x of progs) {
+      const pid = Number(x.promotion_id || x.promotionid || x.id || 0);
+      if (!pid) continue;
+      try {
+        const d = await kmGet(`${KM_DC}/get_discount_items_aggregated/`, { promotion_id: pid, offset: 0, limit: 500 }).catch(() =>
+          kmGet(`${KM_DC}/get_discount_items_aggregated/`, { promotionid: pid, page_no: 1, page_size: 500 }));
+        const arr = (d && (d.item_list || d.items || d.list || d.discount_item_list || d.product_list)) || [];
+        for (const it of arr) {
+          const itemId = Number(it.item_id || it.itemid || it.id || 0);
+          const models = (it.model_list || it.models || it.model_infos) || [];
+          if (models.length) models.forEach((m) => map.set(`${itemId}|${Number(m.model_id || m.modelid || m.id || 0)}`, { promotionId: pid, price: kmPriceVnd(m.promotion_price || m.item_promotion_price || 0) }));
+          else map.set(`${itemId}|${Number(it.model_id || 0)}`, { promotionId: pid, price: kmPriceVnd(it.promotion_price || it.item_promotion_price || 0) });
+        }
+      } catch (e) { console.warn("[km] get_discount_items lỗi", pid, e); }
+    }
+    _kmDcMap = map;
+    return map;
+  }
+  const kmFindPromo = async (itemId, modelId) => {
+    const m = await kmBuildDcMap();
+    return m.get(`${Number(itemId)}|${Number(modelId || 0)}`) || m.get(`${Number(itemId)}|0`) || null;
+  };
+
+  // Ghi Giá KM qua update_seller_discount_items (dùng cho cả sửa & thêm mới)
+  async function kmUpdatePrice(itemId, modelId, priceVnd, originalVnd, promotionId) {
+    const price = Math.max(0, Math.round(priceVnd));
+    const original = Math.max(0, Math.round(originalVnd || 0));
+    if (!price) throw new Error("Giá KM phải lớn hơn 0");
+    if (original && price >= original) throw new Error("Giá KM phải thấp hơn giá gốc");
+    let promoId = Number(promotionId) || 0;
+    if (!promoId) {
+      const auto = await kmAutoPromoId(); // theo mã gian (link_km sheet CAI_DAT)
+      if (auto) promoId = Number(auto) || 0;
+    }
+    if (!promoId) {
+      const found = await kmFindPromo(itemId, modelId);
+      if (!found) { const e = new Error("Chưa có Mã chương trình cho gian này (điền link_km Cột I sheet CAI_DAT), hoặc dán Mã chương trình ở trên."); e.needPromotionId = true; throw e; }
+      promoId = found.promotionId;
+    }
+    const entry = { item_id: Number(itemId), model_id: Number(modelId || 0), promotion_price: price * KM_PRICE_SCALE, status: 1 };
+    if (original) entry.percent_off = Math.round((1 - price / original) * KM_PERCENT_SCALE);
+    const res = await kmPost(`${KM_DC}/update_seller_discount_items/`, { promotion_id: promoId, discount_model_list: [entry] });
+    _kmDcMap = null;
+    return { promotionId: promoId, price, res };
+  }
+
+  // Tồn kho hiện tại của 1 model -> stock_setting_list (giữ nguyên, tránh lỗi "lack stock_setting_list")
+  const kmCurStockList = (m) => {
+    const cur = (m.stock_detail && Array.isArray(m.stock_detail.seller_stock_info)) ? m.stock_detail.seller_stock_info : [];
+    if (!cur.length || (cur.length === 1 && !cur[0].location_id)) return [{ sellable_stock: cur.length ? (parseInt(cur[0].sellable_stock, 10) || 0) : 0 }];
+    return cur.filter((l) => !l.is_disabled).map((l) => ({ location_id: String(l.location_id), sellable_stock: parseInt(l.sellable_stock, 10) || 0 }));
+  };
+
+  // Ghi SKU 1 phân loại. Đọc raw để gửi kèm tồn kho hiện tại cho mọi model (Shopee bắt buộc stock_setting_list).
+  async function kmUpdateSku(itemId, modelId, sku) {
+    const value = String(sku || "").trim();
+    const d = await kmGet("/api/v3/product/get_product_info", { product_id: itemId, is_draft: false });
+    const p = d && (d.product_info || d);
+    const models = (p && Array.isArray(p.model_list) && p.model_list.length) ? p.model_list : null;
+    const idOf = (m) => Number(m.id ?? m.model_id ?? 0);
+    const productInfo = {};
+    if (!models) {
+      productInfo.parent_sku = value;
+    } else {
+      productInfo.model_list = models.map((m) => ({
+        id: idOf(m),
+        tier_index: m.tier_index || [0],
+        sku: idOf(m) === Number(modelId) ? value : String(m.sku || ""),
+        stock_setting_list: kmCurStockList(m),
+      }));
+    }
+    await kmPost("/api/v3/product/update_product_info", { product_id: Number(itemId), product_info: productInfo, is_draft: false });
+    return value;
+  }
+
+  // Ghi Tồn kho 1 phân loại (update_product_info + stock_setting_list) — đọc lại raw để lấy mã kho
+  async function kmUpdateStock(itemId, modelId, newStock) {
+    const d = await kmGet("/api/v3/product/get_product_info", { product_id: itemId, is_draft: false });
+    const p = d && (d.product_info || d);
+    const models = (p && Array.isArray(p.model_list) && p.model_list.length) ? p.model_list : [{ id: 0, tier_index: [] }];
+    const idOf = (m) => Number(m.id ?? m.model_id ?? 0);
+    const single = Math.max(0, parseInt(newStock, 10) || 0);
+    const modelList = models.map((m) => {
+      const isTarget = idOf(m) === Number(modelId) || models.length === 1;
+      if (!isTarget) return { id: idOf(m), tier_index: m.tier_index || [0], stock_setting_list: kmCurStockList(m) }; // giữ nguyên tồn model khác
+      const cur = (m.stock_detail && Array.isArray(m.stock_detail.seller_stock_info)) ? m.stock_detail.seller_stock_info : [];
+      let ssl;
+      if (!cur.length || (cur.length === 1 && !cur[0].location_id)) {
+        ssl = [{ sellable_stock: single }];
+      } else {
+        const first = cur.find((l) => !l.is_disabled) || cur[0];
+        ssl = [{ location_id: String(first.location_id), sellable_stock: single }];
+      }
+      return { id: idOf(m), tier_index: m.tier_index || [0], stock_setting_list: ssl };
+    });
+    await kmPost("/api/v3/product/update_product_info", { product_id: Number(itemId), product_info: { model_list: modelList }, is_draft: false });
+    return single;
+  }
+
+  const kmPromoId = () => (localStorage.getItem("km_promo_id") || "").trim();
+
+  // Tự lấy Mã chương trình KM của gian hiện tại: đọc link_km (Cột I sheet CAI_DAT) theo mã gian → promotion_id trong URL
+  async function kmAutoPromoId() {
+    try {
+      const st = await new Promise((rs) => chrome.storage.local.get(["maGian", "dhHoanTextValue", "tcdd-shop-code"], rs));
+      const maGian = String(st["tcdd-shop-code"] || st.maGian || st.dhHoanTextValue || "").trim();
+      const link = await getLinkKmByMaGian(maGian);
+      const m = String(link || "").match(/\/discount\/(\d+)/);
+      return m ? m[1] : "";
+    } catch (e) { return ""; }
+  }
+
+
+  // Popup sửa SKU / Giá KM / Tồn của 1 sản phẩm (tất cả phân loại)
+  function openKmEditModal(itemId, productCard) {
+    const title = getProductListName(productCard).trim();
+    document.querySelector(".shopee-qlsp-km-overlay")?.remove();
+    const ov = document.createElement("div");
+    ov.className = "shopee-qlsp-km-overlay";
+    ov.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto";
+    const box = document.createElement("div");
+    box.style.cssText = "background:#fff;border-radius:10px;max-width:760px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3);font-size:13px;color:#222";
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #eee">
+        <b style="flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Sửa KM — ${String(title || "SP #" + itemId).replace(/</g, "&lt;")}</b>
+        <span style="color:#888;font-size:12px">ID ${itemId}</span>
+        <button class="km-x" style="border:none;background:#f3f4f6;border-radius:6px;width:28px;height:28px;cursor:pointer;font-size:16px">×</button>
+      </div>
+      <div class="km-body" style="padding:12px 16px">Đang tải phân loại…</div>`;
+    ov.append(box);
+    document.documentElement.append(ov);
+    const close = () => { document.querySelectorAll(".km-sku-dd").forEach((e) => e.remove()); ov.remove(); };
+    box.querySelector(".km-x").addEventListener("click", close);
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+
+    const body = box.querySelector(".km-body");
+    kmGetModels(itemId).then((models) => {
+      box._models = models;
+      const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      const rows = models.map((mo) => {
+        return `<tr data-mid="${mo.modelId}" style="border-bottom:1px solid #f1f1f1">
+          <td style="padding:6px 4px"><img src="${esc(mo.image)}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;background:#f3f4f6" onerror="this.style.visibility='hidden'"></td>
+          <td style="padding:6px 4px;max-width:140px">${esc(mo.name)}</td>
+          <td class="km-c-sku" style="padding:6px 4px;min-width:190px;white-space:nowrap"><span class="km-v">${esc(mo.sku) || "—"}</span> <button class="km-e" data-f="sku" title="Sửa SKU">✏️</button></td>
+          <td style="padding:6px 4px;text-align:right;color:#555">${kmFmt(mo.price)}</td>
+          <td class="km-c-km" style="padding:6px 4px;text-align:right"><span class="km-v">${mo.promo ? kmFmt(mo.promo) : "—"}</span> <button class="km-e" data-f="km" title="Sửa Giá KM">✏️</button></td>
+          <td class="km-c-stock" style="padding:6px 4px;text-align:right"><span class="km-v">${mo.stock}</span> <button class="km-e" data-f="stock" title="Sửa tồn">✏️</button></td>
+        </tr>`;
+      }).join("");
+      body.innerHTML = `
+        <div style="margin-bottom:8px;font-size:12px;color:#777">Mã chương trình KM: <input class="km-promo" value="${esc(kmPromoId())}" placeholder="dán mã nếu thêm SP mới" style="width:170px;padding:3px 6px;border:1px solid #ddd;border-radius:5px;font-size:12px"></div>
+        <table style="width:100%;border-collapse:collapse">
+          <thead><tr style="text-align:left;color:#888;font-size:11px;border-bottom:2px solid #eee">
+            <th style="padding:4px">Ảnh</th><th style="padding:4px">Tên phân loại</th><th style="padding:4px;min-width:190px">SKU phân loại</th>
+            <th style="padding:4px;text-align:right">Giá</th><th style="padding:4px;text-align:right">Giá KM</th><th style="padding:4px;text-align:right">Tồn kho</th>
+          </tr></thead><tbody>${rows}</tbody></table>
+        <div class="km-msg" style="margin-top:10px;font-size:12px;min-height:16px"></div>`;
+      const promoInputEl = body.querySelector(".km-promo");
+      promoInputEl.addEventListener("change", (e) => localStorage.setItem("km_promo_id", e.target.value.trim()));
+      // Tự lấy Mã chương trình của gian hiện tại (link_km Cột I sheet CAI_DAT)
+      kmAutoPromoId().then((id) => {
+        if (id && !promoInputEl.dataset.touched) { promoInputEl.value = id; localStorage.setItem("km_promo_id", id); }
+      });
+      promoInputEl.addEventListener("input", () => { promoInputEl.dataset.touched = "1"; });
+
+      body.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".km-e");
+        if (!btn) return;
+        const td = btn.closest("td");
+        const tr = btn.closest("tr");
+        const mid = Number(tr.dataset.mid);
+        const field = btn.dataset.f;
+        const mo = models.find((x) => x.modelId === mid);
+        if (td.querySelector(".km-inp")) return;
+        const span = td.querySelector(".km-v");
+        const cur = field === "sku" ? mo.sku : field === "stock" ? String(mo.stock) : (mo.promo ? String(mo.promo) : "");
+        const inp = document.createElement("input");
+        inp.className = "km-inp";
+        inp.value = cur;
+        const wide = field === "sku";
+        inp.style.cssText = `width:${wide ? 170 : 88}px;padding:2px 5px;border:1px solid #ea580c;border-radius:4px;font-size:12px`;
+        if (field !== "sku") inp.type = "number";
+        else { inp.setAttribute("autocomplete", "off"); inp.classList.add("qlsp-sku-input"); } // gợi ý SKU dùng chung module Sao chép SP (sku-suggest.js)
+        // Nút Lưu (✔) và Huỷ (✕) cạnh ô sửa
+        const okBtn = document.createElement("button");
+        okBtn.type = "button"; okBtn.textContent = "✔ Lưu"; okBtn.title = "Lưu";
+        okBtn.style.cssText = "margin-left:4px;border:none;background:#16a34a;color:#fff;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:12px";
+        const noBtn = document.createElement("button");
+        noBtn.type = "button"; noBtn.textContent = "✕"; noBtn.title = "Huỷ";
+        noBtn.style.cssText = "margin-left:3px;border:1px solid #ddd;background:#f3f4f6;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:12px";
+        span.style.display = "none";
+        btn.style.display = "none";
+        td.append(inp, okBtn, noBtn);
+        inp.focus(); inp.select();
+        const msg = body.querySelector(".km-msg");
+        const cleanup = () => { inp._kmDd?.remove(); inp.remove(); okBtn.remove(); noBtn.remove(); };
+        const restore = (v) => { span.textContent = v; span.style.display = ""; btn.style.display = ""; cleanup(); };
+        const cancel = () => { span.style.display = ""; btn.style.display = ""; cleanup(); };
+        const save = async () => {
+          const val = inp.value.trim();
+          inp.disabled = true; okBtn.disabled = true; msg.style.color = "#ea580c"; msg.textContent = "Đang lưu…";
+          try {
+            if (field === "sku") {
+              await kmUpdateSku(itemId, mid, val, models);
+              mo.sku = val; restore(val || "—");
+              msg.style.color = "#0f8a59"; msg.textContent = "✔ Đã lưu SKU";
+            } else if (field === "stock") {
+              const n = await kmUpdateStock(itemId, mid, val);
+              mo.stock = n; restore(String(n));
+              msg.style.color = "#0f8a59"; msg.textContent = "✔ Đã lưu tồn kho";
+            } else {
+              const promoInput = Number(body.querySelector(".km-promo").value.trim()) || 0;
+              const r = await kmUpdatePrice(itemId, mid, Number(val), mo.price, promoInput);
+              mo.promo = r.price; restore(kmFmt(r.price));
+              localStorage.setItem("km_promo_id", String(r.promotionId));
+              body.querySelector(".km-promo").value = String(r.promotionId);
+              msg.style.color = "#0f8a59"; msg.textContent = "✔ Đã lưu Giá KM (chương trình " + r.promotionId + ")";
+            }
+          } catch (err) {
+            console.error("[km.save] LỖI:", err.response || err);
+            cancel();
+            msg.style.color = "#dc2626";
+            msg.textContent = "Lỗi: " + (err.needPromotionId ? "SP chưa trong KM — dán Mã chương trình ở trên rồi thử lại." : (err.message || err));
+          }
+        };
+        okBtn.addEventListener("mousedown", (e) => e.preventDefault()); // giữ focus, không rời ô
+        okBtn.addEventListener("click", save);
+        noBtn.addEventListener("mousedown", (e) => e.preventDefault());
+        noBtn.addEventListener("click", cancel);
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } else if (e.key === "Escape") cancel(); });
+      });
+    }).catch((err) => { body.innerHTML = `<div style="color:#dc2626">Lỗi tải phân loại: ${String(err.message || err)}</div>`; });
+  }
+
   function createProductListQuickActions(moreButton, productCard) {
     const wrap = document.createElement("div");
 
     wrap.className = PRODUCT_LIST_QUICK_ACTION_CLASS;
 
+    // Giữ tham chiếu 2 nút action để xếp hàng thủ công: Xem trước (hàng 1) & "++" Đẩy sản phẩm (hàng 3)
+    let xemBtn = null, dayBtn = null;
     for (const actionText of PRODUCT_LIST_ACTIONS) {
       const button = document.createElement("button");
 
       button.type = "button";
-      button.textContent = actionText;
+      const isDay = actionText === PRODUCT_LIST_ACTIONS[1]; // "Đẩy sản phẩm"
+      button.textContent = isDay ? "++" : actionText;
       button.title = actionText;
       button.addEventListener("click", async (event) => {
         event.preventDefault();
@@ -5822,7 +6170,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
 
         await clickProductListAction(moreButton, actionText, productCard);
       });
-      wrap.append(button);
+      if (isDay) dayBtn = button; else xemBtn = button;
     }
 
     // Nút Mở KM (Tự động copy tên sản phẩm vào Clipboard + Mở link Cột I sheet CAI_DAT + Tự dán tìm kiếm)
@@ -5872,16 +6220,30 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         }
       });
     });
-    wrap.append(kmBtn);
 
-    // Hàng 2: 3 nút Copy link, Copy tên, Copy ID
-    // Hàng nhỏ gọn: Link / Tên / ID + nút Đẩy SP (thêm/bỏ khỏi Seller Auto › Đẩy sản phẩm)
+    // Hàng 2: Link / Tên / ID
     const mini = document.createElement("div");
     mini.style.cssText = "grid-column:1/-1;display:flex;gap:3px";
     const cLink = createCopyButton("Link", () => getProductListLink(productCard));
     const cName = createCopyButton("Tên", () => getProductListName(productCard));
     const cId = createCopyButton("ID", () => getProductListItemId(productCard));
     cLink.title = "Copy link"; cName.title = "Copy tên"; cId.title = "Copy ID";
+    const pid = () => String(getProductListItemId(productCard) || "").trim();
+
+    // Nút Sửa KM (mở popup sửa SKU / Giá KM / Tồn kho mọi phân loại) — ĐƯA LÊN HÀNG ĐẦU
+    const kmEditBtn = document.createElement("button");
+    kmEditBtn.type = "button";
+    kmEditBtn.textContent = "✏️ Sửa KM";
+    kmEditBtn.title = "Sửa SKU / Giá KM / Tồn kho của sản phẩm này";
+    kmEditBtn.style.setProperty("background", "#fffbeb", "important");
+    kmEditBtn.style.setProperty("color", "#ea580c", "important");
+    kmEditBtn.addEventListener("click", (event) => {
+      event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation?.();
+      const id = pid();
+      if (!id) return showCopyButtonState(kmEditBtn, "Không thấy ID");
+      openKmEditModal(id, productCard);
+    });
+    // Nút Đẩy SP (Seller Auto)
     const pushBtn = document.createElement("button");
     pushBtn.type = "button";
     const paintPush = (on) => {
@@ -5890,7 +6252,6 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       pushBtn.style.setProperty("background", on ? "#22c55e" : "", "important");
       pushBtn.style.setProperty("color", on ? "#fff" : "", "important");
     };
-    const pid = () => String(getProductListItemId(productCard) || "").trim();
     chrome.storage.local.get("cfg_push", (r) => paintPush((r.cfg_push?.items || []).some((x) => String(x.id) === pid())));
     pushBtn.addEventListener("click", (event) => {
       event.preventDefault(); event.stopPropagation();
@@ -5905,10 +6266,30 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         chrome.storage.local.set({ cfg_push: { ...cfg, items } }, () => paintPush(i < 0));
       });
     });
-    for (const b of [cLink, cName, cId, pushBtn]) b.style.cssText += ";flex:1;min-width:0;padding:1px 2px!important;font-size:10px!important;height:18px!important;line-height:14px!important";
-    mini.append(cLink, cName, cId, pushBtn);
+    const btnCss = ";flex:1;min-width:0;padding:1px 2px!important;font-size:10px!important;height:18px!important;line-height:14px!important";
+    const rowCss = "grid-column:1/-1;display:flex;gap:3px";
+
+    // HÀNG 1: Xem trước · Mở KM · Sửa KM
+    const row1 = document.createElement("div");
+    row1.style.cssText = rowCss + ";margin-bottom:3px";
+    for (const b of [xemBtn, kmBtn, kmEditBtn]) if (b) b.style.cssText += btnCss;
+    if (xemBtn) row1.append(xemBtn);
+    row1.append(kmBtn, kmEditBtn);
+    wrap.prepend(row1);
+
+    // HÀNG 2: Link · Tên · ID
+    for (const b of [cLink, cName, cId]) b.style.cssText += btnCss;
+    mini.append(cLink, cName, cId);
     wrap.append(mini);
-    
+
+    // HÀNG 3: ++ (Đẩy sản phẩm) · + Đẩy (Seller Auto)
+    const row3 = document.createElement("div");
+    row3.style.cssText = rowCss + ";margin-top:3px";
+    if (dayBtn) { dayBtn.style.cssText += btnCss + ";font-weight:700"; row3.append(dayBtn); }
+    pushBtn.style.cssText += btnCss;
+    row3.append(pushBtn);
+    wrap.append(row3);
+
     const skuContainer = document.createElement("div");
     skuContainer.style.gridColumn = "1 / -1";
     skuContainer.style.padding = "4px 0 0 0";

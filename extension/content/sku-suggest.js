@@ -74,7 +74,7 @@
   function search(q, limit = 20) {
     let query = norm(q);
     if (maGian && query.endsWith('-' + norm(maGian))) query = query.slice(0, -(maGian.length + 1));
-    const items = list || [];
+    const items = [...(list || [])].sort((a, b) => b.sku.localeCompare(a.sku, 'vi'));
     if (!query) return items.slice(0, limit);
     const tokens = query.split(/\s+/).filter(Boolean);
     const bySku = [], byName = [];
@@ -83,9 +83,9 @@
       const hay = skuN + ' ' + norm(it.name), hayC = compact(hay);
       if (!tokens.every((t) => hay.includes(t) || (compact(t) && hayC.includes(compact(t))))) continue;
       (tokens.every((t) => compact(skuN).includes(compact(t))) ? bySku : byName).push(it);
-      if (bySku.length >= limit) break;
+
     }
-    return bySku.concat(byName).slice(0, limit);
+    return bySku.concat(byName).sort((a, b) => b.sku.localeCompare(a.sku, 'vi')).slice(0, limit);
   }
 
   // ---- Dropdown ----

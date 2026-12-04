@@ -1655,7 +1655,7 @@
                 }
             });
 
-            const uniqueShops = Array.from(shopMap.values());
+            const uniqueShops = Array.from(shopMap.values()).sort((a, b) => b.name.localeCompare(a.name, 'vi'));
             if (uniqueShops.length === 0) return;
 
             uniqueShops.forEach(shop => {

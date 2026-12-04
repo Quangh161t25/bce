@@ -275,7 +275,7 @@
         // Đổ danh sách gian vào datalist để người dùng chọn nhanh
         if (gianDatalist) {
           gianDatalist.innerHTML = "";
-          Array.from(uniqueGians).sort().forEach(g => {
+          Array.from(uniqueGians).sort((a, b) => b.localeCompare(a, 'vi')).forEach(g => {
             const opt = document.createElement("option");
             opt.value = g;
             gianDatalist.appendChild(opt);

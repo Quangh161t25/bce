@@ -836,7 +836,7 @@ async function renderAuto() {
       <button class="btn small primary" data-act="items-save">💾 Lưu sản phẩm</button>
       <span class="muted">Sản phẩm mới thêm: giá FS = giá đang bán − 10%, SL 1 (sửa lại trước khi lưu).</span>
     </div></details>`;
-  const prodOptions = cache.map((p) => `<option value="${esc(`${p.itemId} · ${p.name}`)}">${esc(p.parentSku || '')}</option>`).join('');
+  const prodOptions = [...cache].sort((a, b) => String(b.itemId).localeCompare(String(a.itemId), 'vi')).map((p) => `<option value="${esc(`${p.itemId} · ${p.name}`)}">${esc(p.parentSku || '')}</option>`).join('');
   box.innerHTML = rules.map((r) => `
     <div class="card rule ${r.enabled ? 'on' : ''}" data-id="${r.id}">
       <div class="card-head">

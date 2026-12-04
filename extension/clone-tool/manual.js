@@ -488,7 +488,7 @@ function attachSkuAutocomplete() {
       return;
     }
     dropdown.innerHTML = '';
-    filtered.slice(0, 15).forEach((item) => {
+    [...filtered].sort((a, b) => String(b.id_sp_con || b.sku || '').localeCompare(String(a.id_sp_con || a.sku || ''), 'vi')).slice(0, 15).forEach((item) => {
       const row = document.createElement('div');
       row.className = 'id-suggest-item';
       const sku = item.id_sp_con || item.sku || '';
