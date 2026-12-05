@@ -6189,6 +6189,39 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     }).catch((err) => { body.innerHTML = `<div style="color:#dc2626">Lỗi tải phân loại: ${String(err.message || err)}</div>`; });
   }
 
+  // Tra item_id tu SKU qua API Nguoi ban (dung cho trang don hang - noi khong co san item_id)
+  async function kmFindItemIdBySku(sku) {
+    const key = String(sku || "").trim();
+    if (!key) return null;
+    const tries = [...new Set([key, key.slice(0, 14), key.slice(0, 10)])].filter(Boolean);
+    for (const q of tries) {
+      try {
+        const d = await kmGet("/api/v3/mpsku/list/search_product_list", { keyword: q, search_type: "sku", page_number: 1, page_size: 10 });
+        const list = (d && d.products) || [];
+        if (list.length) {
+          const id = Number(list[0].id ?? list[0].item_id ?? list[0].product_id);
+          if (id) return id;
+        }
+      } catch (e) { /* thử tiền tố ngắn hơn */ }
+    }
+    return null;
+  }
+  // Cho script khác (vd order-list-finance.js) goi: mo popup Sua KM tu 1 SKU
+  window.__qlspOpenKmBySku = async (sku, btn) => {
+    const old = btn && btn.textContent;
+    try {
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ Đang tìm…"; }
+      const id = await kmFindItemIdBySku(sku);
+      if (!id) { alert(`Không tìm thấy sản phẩm với SKU "${sku}".\nHãy chắc SKU đúng và đang đăng nhập đúng shop.`); return; }
+      openKmEditModal(id, document.body);
+    } catch (e) {
+      alert("Lỗi tìm sản phẩm: " + (e && e.message ? e.message : e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = old; }
+    }
+  };
+  window.__qlspOpenKmEditModal = openKmEditModal;
+
   function createProductListQuickActions(moreButton, productCard) {
     const wrap = document.createElement("div");
 
