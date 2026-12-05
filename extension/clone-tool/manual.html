@@ -106,6 +106,9 @@
     <div class="hint small" style="margin-bottom: 8px; color: #64748b; line-height: 1.4;">
       💡 Bấm <b>"Chọn ảnh từ máy"</b> để chọn cùng lúc nhiều ảnh, hoặc kéo thả ảnh vào từng ô bên dưới, hoặc nhấn <b>Ctrl+V</b> để dán ảnh bìa.
     </div>
+    <label style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px; cursor: pointer; font-size: 11.5px; color: #334155; font-weight: 600;">
+      <input type="checkbox" id="chkDescSameAsMain" /> 🖼️ Ảnh mô tả giống ảnh chính (dùng lại toàn bộ ảnh sản phẩm làm ảnh mô tả)
+    </label>
 
     <!-- Lưới 9 ô ảnh -->
     <div class="image-slots-grid" id="slotsGrid">
@@ -148,6 +151,20 @@
         <div class="id-autocomplete-wrap">
           <input id="parentSkuInput" placeholder="Tìm kiếm SKU từ sheet DS_SP hoặc nhập tự do..." autocomplete="off" />
           <div id="parentSkuDropdown" class="id-suggest-dropdown"></div>
+        </div>
+      </label>
+    </div>
+
+    <!-- Ngành hàng: mượn từ 1 SP mẫu cùng ngành hàng (để đăng trực tiếp qua API) -->
+    <div class="row" style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);">
+      <label style="flex: 1; margin: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+          <span>🏷️ Ngành hàng (chọn 1 SP mẫu cùng ngành hàng để mượn ngành hàng &amp; thuộc tính)</span>
+          <span id="categoryLabel" class="hint small" style="font-size: 10px; color: #059669; font-weight: 600;">Chưa chọn</span>
+        </div>
+        <div class="id-autocomplete-wrap">
+          <input id="sampleProdInput" placeholder="Gõ tên SP đã có cùng ngành hàng (vd: bếp từ, nồi chiên...)" autocomplete="off" />
+          <div id="sampleProdDropdown" class="id-suggest-dropdown"></div>
         </div>
       </label>
     </div>

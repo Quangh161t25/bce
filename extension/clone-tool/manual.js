@@ -14,6 +14,7 @@ let currentMaGian = '';
 let dsSpList = [];
 let shopSettings = null;
 let busy = false;
+let sampleRaw = null; // product_info của SP mẫu (mượn ngành hàng + thuộc tính)
 
 // ---------- Nhật ký (Log) ----------
 function log(text, type = '') {
@@ -60,7 +61,7 @@ function renderChannels() {
   channels.forEach((c) => {
     const chip = document.createElement('span');
     chip.className = 'chip active';
-    chip.textContent = c.channel_name || `Kênh ${c.channel_id}`;
+    chip.textContent = c._name || c.channel_name || c.name || `Kênh ${c.channelid || c.channel_id}`;
     list.appendChild(chip);
   });
 }
@@ -77,8 +78,8 @@ function renderLocations() {
   locs.forEach((l, idx) => {
     const chip = document.createElement('span');
     chip.className = idx === 0 ? 'chip active' : 'chip';
-    chip.textContent = l.address || l.location_id;
-    chip.dataset.locId = l.location_id;
+    chip.textContent = l.name || l.address || l.id || l.location_id;
+    chip.dataset.locId = l.id || l.location_id;
     chip.addEventListener('click', () => {
       list.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
       chip.classList.add('active');
@@ -110,6 +111,8 @@ function renderSlots() {
       filledCount++;
       const img = document.createElement('img');
       img.src = dataUrl;
+      img.draggable = true;
+      img.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/qlsp-img', dataUrl); e.dataTransfer.effectAllowed = 'copy'; });
       slotEl.appendChild(img);
 
       const btnRemove = document.createElement('button');
@@ -272,6 +275,24 @@ function renderVariations() {
       currentVarImageId = v.id;
       $('#varImageInput').click();
     });
+
+    // Kéo-thả ảnh vào ô phân loại: nhận ảnh từ máy hoặc kéo từ 9 ô ảnh chính
+    picker.addEventListener('dragover', (e) => { e.preventDefault(); picker.classList.add('drag-over'); });
+    picker.addEventListener('dragleave', () => picker.classList.remove('drag-over'));
+    picker.addEventListener('drop', (e) => {
+      e.preventDefault();
+      picker.classList.remove('drag-over');
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.type.startsWith('image/')) {
+        const fr = new FileReader();
+        fr.onload = () => { v.dataUrl = fr.result; renderVariations(); log(`Đã nạp ảnh cho phân loại "${v.name || ''}" (kéo thả)`, 'ok'); };
+        fr.readAsDataURL(file);
+        return;
+      }
+      const internal = e.dataTransfer?.getData('text/qlsp-img'); // kéo từ ô ảnh chính
+      if (internal) { v.dataUrl = internal; renderVariations(); log(`Đã dùng ảnh chính cho phân loại "${v.name || ''}"`, 'ok'); }
+    });
+
     tdImg.appendChild(picker);
     tr.appendChild(tdImg);
 
@@ -552,6 +573,64 @@ async function sendMessageToShopeeTab(payload) {
   });
 }
 
+// ---------- Chọn SP mẫu để mượn ngành hàng + thuộc tính ----------
+function attachSampleProductSearch() {
+  const input = $('#sampleProdInput');
+  const dropdown = $('#sampleProdDropdown');
+  const label = $('#categoryLabel');
+  if (!input || !dropdown) return;
+  let timer = null;
+
+  const hide = () => { dropdown.style.display = 'none'; };
+  const doSearch = async () => {
+    const kw = input.value.trim();
+    if (kw.length < 2) { hide(); return; }
+    dropdown.innerHTML = '<div class="id-suggest-item" style="color:#64748b">Đang tìm...</div>';
+    dropdown.style.display = 'block';
+    try {
+      const list = await products.search({ keyword: kw, pageSize: 10 });
+      if (!list.length) { dropdown.innerHTML = '<div class="id-suggest-item" style="color:#94a3b8">Không tìm thấy SP</div>'; return; }
+      dropdown.innerHTML = '';
+      list.forEach((p) => {
+        const row = document.createElement('div');
+        row.className = 'id-suggest-item';
+        row.textContent = `${p.name} (#${p.itemId})`;
+        row.addEventListener('mousedown', async (e) => {
+          e.preventDefault();
+          input.value = p.name;
+          hide();
+          label.textContent = 'Đang lấy ngành hàng...';
+          label.style.color = '#ea580c';
+          try {
+            sampleRaw = await products.getRaw(p.itemId);
+            if (!sampleRaw) throw new Error('Không đọc được SP mẫu');
+            const names = sampleRaw.category_path_name_list || [];
+            label.textContent = '✔ ' + (names.length ? names.join(' > ') : ('Ngành hàng của #' + p.itemId));
+            label.style.color = '#059669';
+            log(`✔ Đã mượn ngành hàng từ SP mẫu "${p.name}"`, 'ok');
+          } catch (err) {
+            sampleRaw = null;
+            label.textContent = '✖ Lỗi lấy ngành hàng';
+            label.style.color = '#ef4444';
+            log('Lỗi lấy ngành hàng SP mẫu: ' + err.message, 'err');
+          }
+        });
+        dropdown.appendChild(row);
+      });
+    } catch (e) {
+      dropdown.innerHTML = `<div class="id-suggest-item" style="color:#ef4444">Lỗi: ${e.message}</div>`;
+    }
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(doSearch, 350); });
+  input.addEventListener('focus', () => { if (input.value.trim().length >= 2) doSearch(); });
+  document.addEventListener('click', (e) => { if (!input.contains(e.target) && !dropdown.contains(e.target)) hide(); });
+}
+
+// Chuẩn hoá category_path từ get_product_info -> mảng id số (create_product_info chấp nhận)
+function normCategoryPath(cp) {
+  return (cp || []).map((c) => (c && typeof c === 'object') ? Number(c.category_id ?? c.catid ?? c.id ?? 0) : Number(c)).filter(Boolean);
+}
+
 // ---------- Đăng trực tiếp lên Shopee (Seller API) ----------
 async function runDirectPublish() {
   if (busy) return;
@@ -619,61 +698,111 @@ async function runDirectPublish() {
       }
     }
 
-    // 3. Chuẩn bị thuộc tính và kho
-    const activeLoc = $('#locationList .chip.active');
-    const locationId = activeLoc ? activeLoc.dataset.locId : (shopSettings?.locations?.[0]?.location_id || '');
-    const weight = Number($('#inputWeight')?.value) || 500;
+    // 3. Ngành hàng (bắt buộc) — mượn từ SP mẫu
+    if (!sampleRaw) {
+      throw new Error('Chưa chọn Ngành hàng. Hãy gõ tên 1 SP đã có cùng ngành hàng ở ô "Ngành hàng" để mượn ngành hàng & thuộc tính.');
+    }
+    const catPath = normCategoryPath(sampleRaw.category_path);
+    if (!catPath.length) throw new Error('SP mẫu không có ngành hàng hợp lệ, hãy chọn SP mẫu khác.');
+
+    const weightGrams = Number($('#inputWeight')?.value) || 500;
     const parentSku = ($('#parentSkuInput')?.value || '').trim();
 
-    // 4. Xây dựng payload Shopee
-    const channels = (shopSettings?.channels || []).map(c => ({
-      channel_id: c.channel_id,
-      enabled: true
-    }));
+    // Kho đang bật của shop
+    const locIds = (shopSettings?.locations || []).filter(l => !l.off).map(l => l.id || l.location_id).filter(Boolean);
+    const stockList = (n) => locIds.length ? locIds.map(id => ({ location_id: id, sellable_stock: n })) : [{ sellable_stock: n }];
 
-    const payload = {
-      name: title,
-      description: desc || title,
-      images: uploadedImages,
-      weight: weight,
-      dimension: { width: 10, length: 10, height: 10 },
-      logistics_channels: channels,
-      unlisted: !!$('#chkUnlisted')?.checked,
-      item_status: $('#chkUnlisted')?.checked ? 'UNLIST' : 'NORMAL',
-      parent_sku: parentSku,
-      location_id: locationId
-    };
+    // Kênh vận chuyển đang bật của shop (bỏ field phụ _name)
+    const channels = (shopSettings?.channels || []).map(({ _name, ...c }) => ({ ...c, enabled: true }));
 
-    // Tạo cấu trúc phân loại hoặc sản phẩm đơn
-    if (variations.length > 0) {
-      const options = variations.map(v => (v.name || 'Loại').slice(0, 20));
-      const hasAnyVarImg = varUploadedImages.some(Boolean);
-
-      payload.tier_variations = [{
-        name: 'Phân loại',
-        options: options,
-        images: hasAnyVarImg ? varUploadedImages : []
-      }];
-
-      payload.models = variations.map((v, idx) => ({
-        name: (v.name || 'Loại').slice(0, 20),
-        price: Math.round(Number(v.price || singlePrice) * 100000), // Quy đổi sang đơn vị Shopee (x100000)
-        stock: Number(v.stock) || 1000,
-        model_sku: v.sku || (parentSku ? `${parentSku}-${idx + 1}` : `SKU-${idx + 1}`),
-        tier_index: [idx]
-      }));
+    // Mô tả (ảnh mô tả giống ảnh chính nếu tick)
+    let description_info;
+    if ($('#chkDescSameAsMain')?.checked && uploadedImages.length) {
+      const fields = [];
+      if (desc) fields.push({ type: 0, value: desc + '\n' });
+      uploadedImages.forEach(id => fields.push({ type: 1, value: '', img_id: id }));
+      description_info = { description_type: 'extended', extended_description: { field_list: fields } };
+      log(`✔ Dùng ${uploadedImages.length} ảnh chính làm ảnh mô tả`, 'ok');
     } else {
-      payload.price = Math.round(singlePrice * 100000);
-      payload.stock = Number($('#inputStock')?.value) || 1000;
-      payload.model_sku = parentSku;
+      let d = desc || title;
+      if (d.length < 100) d = (d + '\n' + title).padEnd(100, '.');
+      description_info = { description: d, description_type: 'normal' };
     }
 
-    log('Gửi thông tin đăng sản phẩm sang Shopee...');
-    const result = await products.add(payload);
-    const prodId = result?.data?.item_id || result?.data?.id || 'thành công';
+    // model_list + std_tier_variation_list
+    let model_list, std_tier_variation_list;
+    if (variations.length > 0) {
+      model_list = variations.map((v, idx) => {
+        const st = Number(v.stock) || 1000;
+        return {
+          id: 0,
+          sku: (v.sku || (parentSku ? `${parentSku}-${idx + 1}` : '')).slice(0, 100),
+          tier_index: [idx],
+          price: String(Math.max(1000, Math.round(Number(v.price || singlePrice) || 0))),
+          stock: st,
+          stock_setting_list: stockList(st),
+        };
+      });
+      std_tier_variation_list = [{
+        id: 0, group_id: '0', custom_value: 'Phân loại',
+        value_list: variations.map((v, idx) => ({
+          id: 0,
+          custom_value: (v.name || `Loại ${idx + 1}`).slice(0, 20),
+          image_id: varUploadedImages[idx] || uploadedImages[0] || '',
+        })),
+      }];
+    } else {
+      const st = Number($('#inputStock')?.value) || 1000;
+      model_list = [{
+        id: 0, sku: parentSku.slice(0, 100), tier_index: [0],
+        price: String(Math.max(1000, Math.round(singlePrice))), stock: st, stock_setting_list: stockList(st),
+      }];
+      std_tier_variation_list = [{ id: 0, group_id: '0', custom_value: '', value_list: [{ id: 0, custom_value: '', image_id: '' }] }];
+    }
 
-    log(`🎉 ĐĂNG SẢN PHẨM LÊN SHOPEE THÀNH CÔNG! (ID: ${prodId})`, 'ok');
-    alert(`🎉 Đăng sản phẩm thành công lên Shopee! (ID: ${prodId})`);
+    const prices = model_list.map(m => Number(m.price)).filter(Boolean);
+    const totalStock = model_list.reduce((a, m) => a + m.stock, 0);
+
+    // Cân nặng: dùng đơn vị của SP mẫu (1=kg, 2=g); mặc định gram
+    const wUnit = Number(sampleRaw.weight && sampleRaw.weight.unit) || 2;
+    const wVal = wUnit === 1 ? (weightGrams / 1000) : weightGrams;
+
+    // 4. product_info chuẩn Shopee (mượn ngành hàng/thuộc tính/brand từ SP mẫu)
+    const productInfo = {
+      id: 0,
+      name: title.slice(0, 120),
+      brand_id: Number(sampleRaw.brand_id || (sampleRaw.brand_info && sampleRaw.brand_info.brand_id) || 0) || 0,
+      images: uploadedImages,
+      long_images: [],
+      description_info,
+      category_path: catPath,
+      attributes: Array.isArray(sampleRaw.attributes) ? sampleRaw.attributes : [],
+      price: String(prices.length ? Math.min(...prices) : 1000),
+      parent_sku: parentSku,
+      stock: totalStock,
+      stock_setting_list: stockList(totalStock),
+      weight: { unit: wUnit, value: String(wVal) },
+      dimension: sampleRaw.dimension || { width: '0', height: '0', length: '0' },
+      model_list,
+      std_tier_variation_list,
+      logistics_channels: channels,
+      pre_order_info: sampleRaw.pre_order_info || { pre_order: false, days_to_ship: 2 },
+      condition: Number(sampleRaw.condition || 1) || 1,
+      unlisted: !!$('#chkUnlisted')?.checked,
+      video_list: [],
+      size_chart_info: null,
+      wholesale_list: [],
+    };
+
+    log('Gửi thông tin đăng sản phẩm sang Shopee...');
+    const result = await products.create(productInfo);
+    const okId = result?.data?.item_id || result?.data?.id;
+    const errCode = result && (result.code ?? result.error);
+    if (!okId && errCode) {
+      throw new Error(result.user_message || result.message || result.err_msg || ('Shopee trả lỗi code ' + errCode));
+    }
+    log(`🎉 ĐĂNG SẢN PHẨM LÊN SHOPEE THÀNH CÔNG! (ID: ${okId || 'thành công'})`, 'ok');
+    alert(`🎉 Đăng sản phẩm thành công lên Shopee! (ID: ${okId || 'thành công'})`);
 
   } catch (err) {
     log(`❌ Lỗi đăng sản phẩm: ${err.message}`, 'err');
@@ -692,6 +821,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderVariations();
   loadDsSpData();
   attachSkuAutocomplete();
+  attachSampleProductSearch();
 
   // Đếm ký tự tiêu đề & mô tả
   const titleInp = $('#productTitleInput');

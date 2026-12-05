@@ -632,7 +632,7 @@ export function mapShopChannels(list) {
     channelid: Number(c.channel_id),
     sizeid: 0,
     size: 0,
-    _name: String(c.name || '')
+    _name: String(c.name ?? c.channel_name ?? c.display_name ?? c.logistics_channel_name ?? '')
   }));
 }
 

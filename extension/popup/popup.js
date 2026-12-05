@@ -1,4 +1,8 @@
 const button = document.querySelector("#open-add-product");
+const hhApiFrame = document.querySelector("#hh-api-frame");
+// Tab "Hàng hoàn API" hiển thị ngay trong popup qua iframe (xem tabs/hh_api_tab.js);
+// nút "Mở trang rộng ↗" (#hh-api-open) do hh_api_tab.js xử lý bằng openSellerHub('hh-api').
+// Không mở trang hh-api/app.html ra tab mới nữa.
 const uploadButton = document.querySelector("#upload-images");
 const uploadDescriptionImagesButton = document.querySelector("#upload-description-images");
 const uploadImagesImgbbButton = document.querySelector("#upload-images-imgbb");
@@ -175,7 +179,18 @@ function loadSpreadsheetConfig() {
         return;
       }
 
-      chrome.storage.local.get(["customSpreadsheetId"], (res) => {
+      chrome.storage.local.get(["customSpreadsheetId", "appsScriptApiUrl", "connectionMode", "serviceAccountEmail", "privateKey"], (res) => {
+        const input = document.getElementById("config-apps-script-url");
+        if (input) input.value = res?.appsScriptApiUrl || "";
+        const emailInput = document.getElementById("config-service-account-email");
+        const keyInput = document.getElementById("config-private-key");
+        if (emailInput) emailInput.value = res?.serviceAccountEmail || GOOGLE_SHEET_CONFIG.serviceAccountEmail || "";
+        if (keyInput) keyInput.value = res?.privateKey ? String(res.privateKey).replace(/\\n/g, "\n") : "";
+        const mode = res?.connectionMode || (res?.appsScriptApiUrl ? "apps-script" : "sheet");
+        const modeInput = document.getElementById(mode === "apps-script" ? "connection-mode-apps-script" : "connection-mode-sheet");
+        if (modeInput) modeInput.checked = true;
+        if (res?.serviceAccountEmail) GOOGLE_SHEET_CONFIG.serviceAccountEmail = res.serviceAccountEmail;
+        if (res?.privateKey) GOOGLE_SHEET_CONFIG.privateKey = String(res.privateKey).replace(/\\n/g, "\n");
         resolve(res?.customSpreadsheetId || "");
       });
     });
@@ -186,13 +201,30 @@ function loadSpreadsheetConfig() {
 
 function saveSpreadsheetConfig(spreadsheetId) {
   const nextId = String(spreadsheetId || "").trim();
+  const apiUrl = String(document.getElementById("config-apps-script-url")?.value || "").trim();
+  const connectionMode = document.querySelector('input[name="connection-mode"]:checked')?.value || (apiUrl ? "apps-script" : "sheet");
+  const serviceAccountEmail = String(document.getElementById("config-service-account-email")?.value || "").trim();
+  const privateKey = String(document.getElementById("config-private-key")?.value || "").trim();
+  if (serviceAccountEmail) GOOGLE_SHEET_CONFIG.serviceAccountEmail = serviceAccountEmail;
+  if (privateKey) GOOGLE_SHEET_CONFIG.privateKey = privateKey.replace(/\\n/g, "\n");
   spreadsheetConfigLoadPromise = Promise.resolve(nextId);
 
   return new Promise((resolve) => {
-    chrome.storage.local.set({ customSpreadsheetId: nextId }, () => {
+    chrome.storage.local.set({ customSpreadsheetId: nextId, appsScriptApiUrl: apiUrl, connectionMode, serviceAccountEmail, privateKey }, () => {
       resolve(applySpreadsheetConfig(nextId));
     });
   });
+}
+
+async function checkAppsScriptUrl() {
+  const input = document.getElementById("config-apps-script-url");
+  const url = String(input?.value || "").trim();
+  if (!url) throw new Error("Chưa nhập Link API Apps Script");
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(url)) throw new Error("URL Apps Script không đúng dạng /exec");
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ping" }) });
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error || "Apps Script không phản hồi OK");
+  return data;
 }
 
 async function getGoogleAccessToken(scope) {
@@ -5664,7 +5696,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
   }
 
-  // Load config spreadsheet ID
+  // Load config spreadsheet ID and connection credentials
+  loadSpreadsheetConfig().catch((error) => console.warn("Không tải được cấu hình Spreadsheet:", error));
   chrome.storage.local.get(["customSpreadsheetId"], (res) => {
       const configInput = document.getElementById("config-spreadsheet-id");
       const savedId = res.customSpreadsheetId ? String(res.customSpreadsheetId).trim() : "";
@@ -5854,6 +5887,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   const btnSaveConfig = document.getElementById("btn-save-config");
+  const btnCheckAppsScript = document.getElementById("btn-check-apps-script");
+  const btnCheckSpreadsheet = document.getElementById("btn-check-spreadsheet");
+  const showCheckResult = (button, ok, message) => { if (!button) return; button.textContent = ok ? "✓ OK" : "✕ Lỗi"; button.style.color = ok ? "#15803d" : "#dc2626"; button.title = message; setTimeout(() => { button.textContent = "✓ Kiểm tra"; button.style.color = ""; }, 2500); };
+  if (btnCheckAppsScript) btnCheckAppsScript.addEventListener("click", async () => { try { const d = await checkAppsScriptUrl(); showCheckResult(btnCheckAppsScript, true, d.name || "Kết nối thành công"); } catch (e) { showCheckResult(btnCheckAppsScript, false, e.message); } });
+  if (btnCheckSpreadsheet) btnCheckSpreadsheet.addEventListener("click", async () => { try { const id = extractSpreadsheetId(document.getElementById("config-spreadsheet-id")?.value || ""); if (!id) throw new Error("Chưa nhập Spreadsheet ID"); const api = document.getElementById("config-apps-script-url")?.value.trim(); const mode = document.querySelector('input[name="connection-mode"]:checked')?.value || (api ? "apps-script" : "sheet"); if (mode === "apps-script") { if (!api) throw new Error("Chưa nhập Link API Apps Script"); const res = await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "api", method: "GET", path: `spreadsheets/${id}`, body: {} }) }); const d = await res.json(); if (!res.ok || d.error) throw new Error(d.error?.message || "Không đọc được Spreadsheet"); } else { const token = await getAccessToken(); const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title`, { headers: { Authorization: `Bearer ${token}` } }); if (!res.ok) throw new Error("Spreadsheet ID không truy cập được"); } showCheckResult(btnCheckSpreadsheet, true, mode === "apps-script" ? "Apps Script → Google Spreadsheet" : "Google Spreadsheet ID trực tiếp"); } catch (e) { showCheckResult(btnCheckSpreadsheet, false, e.message); } });
   if (btnSaveConfig) {
       btnSaveConfig.addEventListener("click", () => {
           clearTimeout(inputDebounceTimer);

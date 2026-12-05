@@ -5339,6 +5339,16 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     
     const storageRes = await new Promise(resolve => chrome.storage.local.get(["maGian", "dhHoanTextValue"], resolve));
     const maGian = (storageRes.maGian || storageRes.dhHoanTextValue || "").trim().toLowerCase();
+    const sheetHeaders = Array.isArray(data[0]) ? data[0].map(v => normalizeText(String(v || "")).toLowerCase()) : [];
+    const findSheetCol = (names, fallback) => {
+      const i = sheetHeaders.findIndex(h => names.some(n => h === n || h.includes(n)));
+      return i >= 0 ? i : fallback;
+    };
+    const nameCol = findSheetCol(["ten san pham", "tên sản phẩm", "ten sp", "tên sp", "product name"], 1);
+    const variationCol = findSheetCol(["ten phan loai", "tên phân loại", "phan loai", "phân loại", "variation"], 3);
+    const productSkuCol = findSheetCol(["sku san pham", "sku sản phẩm"], 4);
+    const skuCol = findSheetCol(["sku phan loai", "sku phân loại", "sku", "ma sku", "mã sku"], 5);
+    const gianCol = findSheetCol(["ma gian", "mã gian", "gian", "shop code"], 11);
 
     for (const nameEl of document.querySelectorAll("div.item-name, .order-item-name, [class*='product-name'], [class*='item-name'], [class*='goods-name']")) {
       if (nameEl.classList?.contains('shopee-qlsp-sku-display') || nameEl.closest('.shopee-qlsp-sku-display')) continue;
@@ -5382,11 +5392,12 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       for (const curGianFilter of gianPasses) {
         if (matchedSku) break;
         for (const row of data) {
-          const sheetName = (row[1] || "").trim();
-          const sheetVar = (row[3] || "").trim();
-          const sheetSku = getShopeeSkuFromRow(row);
-          const isFallbackProductSku = isShopeeSkuFallbackFromProductSku(row);
-          const sheetGian = (row[11] || "").trim().toLowerCase(); // Col L (index 11)
+          const sheetName = String(row[nameCol] || "").trim();
+          const sheetVar = String(row[variationCol] || "").trim();
+          const sheetProductSku = String(row[productSkuCol] || "").trim();
+          const sheetSku = String(row[skuCol] || "").trim() || sheetProductSku;
+          const isFallbackProductSku = !String(row[skuCol] || "").trim() && !!sheetProductSku;
+          const sheetGian = String(row[gianCol] || "").trim().toLowerCase();
 
           if (!sheetName || !sheetSku) continue;
           
@@ -6025,7 +6036,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     ov.className = "shopee-qlsp-km-overlay";
     ov.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto";
     const box = document.createElement("div");
-    box.style.cssText = "background:#fff;border-radius:10px;max-width:760px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3);font-size:13px;color:#222";
+    box.style.cssText = "background:#fff;border-radius:10px;max-width:1040px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3);font-size:14px;color:#222";
     box.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #eee">
         <b style="flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Sửa KM — ${String(title || "SP #" + itemId).replace(/</g, "&lt;")}</b>
@@ -6050,7 +6061,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
           <td class="km-c-sku" style="padding:6px 4px;min-width:190px;white-space:nowrap"><span class="km-v">${esc(mo.sku) || "—"}</span> <button class="km-e" data-f="sku" title="Sửa SKU">✏️</button></td>
           <td style="padding:6px 4px;text-align:right;color:#555">${kmFmt(mo.price)}</td>
           <td class="km-c-km" style="padding:6px 4px;text-align:right"><span class="km-v">${mo.promo ? kmFmt(mo.promo) : "—"}</span> <button class="km-e" data-f="km" title="Sửa Giá KM">✏️</button></td>
-          <td class="km-c-stock" style="padding:6px 4px;text-align:right"><span class="km-v">${mo.stock}</span> <button class="km-e" data-f="stock" title="Sửa tồn">✏️</button></td>
+          <td class="km-c-stock" style="padding:6px 4px;text-align:right;white-space:nowrap"><span class="km-v">${mo.stock}</span> <button class="km-e" data-f="stock" title="Sửa tồn">✏️</button> <button class="km-qs" data-v="0" title="Đặt tồn = 0" style="margin-left:3px;border:1px solid #ddd;background:#f3f4f6;border-radius:4px;padding:1px 6px;cursor:pointer;font-size:12px">0</button><button class="km-qs" data-v="1000" title="Đặt tồn = 1000" style="margin-left:2px;border:1px solid #bbf7d0;background:#f0fdf4;color:#15803d;border-radius:4px;padding:1px 6px;cursor:pointer;font-size:12px">1000</button></td>
         </tr>`;
       }).join("");
       body.innerHTML = `
@@ -6068,6 +6079,28 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         if (id && !promoInputEl.dataset.touched) { promoInputEl.value = id; localStorage.setItem("km_promo_id", id); }
       });
       promoInputEl.addEventListener("input", () => { promoInputEl.dataset.touched = "1"; });
+
+      // Điền nhanh tồn kho 0 / 1000
+      body.addEventListener("click", async (ev) => {
+        const qs = ev.target.closest(".km-qs");
+        if (!qs) return;
+        const tr = qs.closest("tr");
+        const mid = Number(tr.dataset.mid);
+        const mo = models.find((x) => x.modelId === mid);
+        const val = Number(qs.dataset.v) || 0;
+        const span = tr.querySelector(".km-c-stock .km-v");
+        const msg = body.querySelector(".km-msg");
+        const old = qs.textContent; qs.disabled = true;
+        msg.style.color = "#ea580c"; msg.textContent = "Đang lưu tồn…";
+        try {
+          const n = await kmUpdateStock(itemId, mid, val);
+          mo.stock = n; if (span) span.textContent = String(n);
+          msg.style.color = "#0f8a59"; msg.textContent = "✔ Đã đặt tồn = " + n;
+        } catch (err) {
+          console.error("[km.qs] LỖI:", err.response || err);
+          msg.style.color = "#dc2626"; msg.textContent = "Lỗi tồn: " + (err.message || err);
+        } finally { qs.disabled = false; qs.textContent = old; }
+      });
 
       body.addEventListener("click", (ev) => {
         const btn = ev.target.closest(".km-e");
@@ -19299,8 +19332,11 @@ async function extractProductDataAndSave() {
   injectBuyerProductActionButtons();
 
   
-  // Tự động xóa snapshot sau 30 giây để luôn đối chiếu lại dữ liệu mới nhất với Sheet DH
-  if (isSellerOrderDetailPage()) {
+  // Tự động xóa snapshot sau 30 giây để luôn đối chiếu lại dữ liệu mới nhất với Sheet DH.
+  // (isSellerOrderDetailPage / extractSellerOrderIdFromPage / syncedOrderSnapshots nằm ở IIFE khác,
+  //  nên phải kiểm tra typeof — gọi thẳng sẽ ReferenceError làm chết cả khối này.)
+  if (typeof isSellerOrderDetailPage === "function" && typeof extractSellerOrderIdFromPage === "function"
+      && typeof syncedOrderSnapshots !== "undefined" && isSellerOrderDetailPage()) {
     setInterval(() => {
       const curOrderId = extractSellerOrderIdFromPage();
       if (curOrderId) {
@@ -19832,7 +19868,159 @@ QUY TẮC BẮT BUỘC TRẢ LỜI:
 
   initShopeeProductImagePasteHandler();
 
+  // ===== Mở khiếu nại tự động qua Trợ lý Người Bán (chatbot CSKH) =====
+  // Tìm ô nhập của Trợ lý Người Bán (có thể là textarea / input / contenteditable)
+  function qlspChatInput() {
+    const sels = [
+      'textarea[placeholder*="Nhập yêu cầu"]',
+      'textarea[placeholder*="Nhập nội dung"]',
+      'textarea[placeholder*="Nhập tin nhắn"]',
+      'input[placeholder*="Nhập yêu cầu"]',
+      'input[placeholder*="Nhập nội dung"]',
+      '[class*="ChatbotUI"] textarea',
+      '[class*="ChatbotUI"] input[type="text"]',
+      '[class*="ChatbotUI"] [contenteditable="true"]',
+      '[class*="chatbot"] textarea',
+      '[class*="chatbot"] [contenteditable="true"]',
+    ];
+    for (const s of sels) { const el = document.querySelector(s); if (el) return el; }
+    return null;
+  }
+  function qlspSetTextarea(el, val) {
+    if (el.isContentEditable) {
+      el.focus();
+      el.textContent = val;
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: val, inputType: "insertText" }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
+    const proto = el.tagName === "INPUT" ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+    setter.call(el, val);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function qlspSendChat(el) {
+    el.focus();
+    // Thử bấm nút gửi trong khung nhập (nếu có), nếu không thì giả lập Enter
+    const area = el.closest('[class*="ChatbotUI-chatbot-input"]') || el.closest('[class*="ChatbotUI-chatbot"]') || el.parentElement;
+    const btn = area && Array.from(area.querySelectorAll('button,[role="button"],[class*="send"],[class*="Send"]'))
+      .find((b) => /send|gửi|gui/i.test((b.className || "") + " " + (b.getAttribute?.("aria-label") || "")) && !/select-order|action-tools|Mã đơn|Biểu mẫu/i.test((b.className || "") + (b.textContent || "")));
+    if (btn) { btn.click(); return; }
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      el.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+  }
+  function injectComplaintBotPanel() {
+    // Khung chat Trợ lý Người Bán có thể nằm trong iframe -> KHÔNG chặn theo frame,
+    // mà hiện panel ngay trong frame nào có ô nhập của chatbot.
+    const ta = qlspChatInput();
+    if (!ta) { document.getElementById("qlsp-complaint-bot")?.remove(); return; }
+    if (document.getElementById("qlsp-complaint-bot")) return;
+
+    // Lấy mã sẵn có trong khung chat (đơn đang xử lý)
+    const box = ta.closest('[class*="ChatbotUI-chatbot"]') || document.body;
+    const txt = box.innerText || "";
+    const grab = (re) => { const m = txt.match(re); return m ? m[1] : ""; };
+    let retCode = grab(/M[ãa]\s*(?:đơn trả hàng|y[êe]u c[ầa]u(?:\s*tr[ảa]\s*h[àa]ng)?)\s*[:：]?\s*([0-9A-Z]{12,18})/i);
+    let ordCode = grab(/M[ãa]\s*đơn h[àa]ng\s*[:：]?\s*([0-9A-Z]{12,16})/i);
+
+    const p = document.createElement("div");
+    p.id = "qlsp-complaint-bot";
+    p.style.cssText = "position:fixed;left:16px;bottom:70px;z-index:2147483600;width:300px;background:#fff;border:2px solid #ea4d2d;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.28);font-size:12px;color:#222;font-family:Arial,sans-serif";
+    p.innerHTML = `
+      <div style="display:flex;align-items:center;gap:6px;background:#ee4d2d;color:#fff;padding:7px 10px;border-radius:9px 9px 0 0">
+        <b style="flex:1;font-size:12.5px">🛎️ Mở khiếu nại (CSKH)</b>
+        <span class="cb-min" title="Thu gọn" style="cursor:pointer;padding:0 5px">—</span>
+        <span class="cb-x" title="Đóng" style="cursor:pointer;padding:0 4px;font-size:14px">×</span>
+      </div>
+      <div class="cb-body" style="padding:9px 10px;display:flex;flex-direction:column;gap:6px">
+        <label style="font-size:11px;color:#666">Chọn từ Hàng Hoàn:
+          <select class="cb-hh" style="width:100%;padding:3px;border:1px solid #ddd;border-radius:4px;font-size:11px"><option value="">— chọn yêu cầu —</option></select>
+        </label>
+        <label style="font-size:11px;color:#666">Mã yêu cầu trả hàng:
+          <input class="cb-ret" value="${retCode}" style="width:100%;padding:4px 6px;border:1px solid #ddd;border-radius:4px;font-size:12px">
+        </label>
+        <label style="font-size:11px;color:#666">Mã đơn hàng:
+          <input class="cb-ord" value="${ordCode}" style="width:100%;padding:4px 6px;border:1px solid #ddd;border-radius:4px;font-size:12px">
+        </label>
+        <label style="font-size:11px;color:#666">Câu mở đầu:
+          <input class="cb-open" value="mở khiếu nại đơn này cho tôi" style="width:100%;padding:4px 6px;border:1px solid #ddd;border-radius:4px;font-size:12px">
+        </label>
+        <div style="display:flex;flex-direction:column;gap:2px;font-size:11.5px">
+          <label><input type="radio" name="cbmode" value="draft" checked> Soạn sẵn (bạn tự bấm gửi)</label>
+          <label><input type="radio" name="cbmode" value="semi"> Bán tự động (gửi từng bước)</label>
+          <label><input type="radio" name="cbmode" value="auto"> Tự gửi toàn bộ</label>
+        </div>
+        <button class="cb-run" style="border:none;background:#ee4d2d;color:#fff;border-radius:6px;padding:7px;cursor:pointer;font-weight:700;font-size:12.5px">▶ Thực hiện</button>
+        <div class="cb-msg" style="font-size:11px;color:#666;min-height:14px"></div>
+      </div>`;
+    document.body.appendChild(p);
+
+    const $$ = (s) => p.querySelector(s);
+    $$(".cb-x").addEventListener("click", () => p.remove());
+    const body = $$(".cb-body");
+    $$(".cb-min").addEventListener("click", () => { body.style.display = body.style.display === "none" ? "flex" : "none"; });
+
+    // Nạp danh sách Hàng Hoàn
+    chrome.storage.local.get("hh_api_table", (r) => {
+      const rows = (r.hh_api_table && r.hh_api_table.rows) || [];
+      const sel = $$(".cb-hh");
+      const seen = new Set();
+      rows.forEach((row) => {
+        const ret = String(row["Mã yêu cầu"] || "").trim();
+        const ord = String(row["Mã đơn"] || "").trim();
+        if (!ret || seen.has(ret)) return;
+        seen.add(ret);
+        const o = document.createElement("option");
+        o.value = ret + "|" + ord;
+        o.textContent = `${ret} · ${ord} · ${(row["Tên sản phẩm"] || "").slice(0, 22)}`;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", () => {
+        const [ret, ord] = sel.value.split("|");
+        if (ret) $$(".cb-ret").value = ret;
+        if (ord) $$(".cb-ord").value = ord;
+      });
+    });
+
+    let step = 0;
+    const steps = () => [
+      $$(".cb-open").value.trim(),
+      `Mã yêu cầu trả hàng: ${$$(".cb-ret").value.trim()}\nMã đơn hàng: ${$$(".cb-ord").value.trim()}`,
+    ];
+    const msg = (t, c) => { const m = $$(".cb-msg"); m.textContent = t; m.style.color = c || "#666"; };
+
+    $$(".cb-run").addEventListener("click", async () => {
+      const mode = (p.querySelector('input[name="cbmode"]:checked') || {}).value || "draft";
+      const inp = qlspChatInput();
+      if (!inp) return msg("Không thấy ô chat Trợ lý. Hãy mở khung chat.", "#dc2626");
+      const list = steps();
+      if (!$$(".cb-ret").value.trim() && !$$(".cb-ord").value.trim()) return msg("Chưa có mã yêu cầu/đơn hàng.", "#dc2626");
+
+      if (mode === "draft") {
+        qlspSetTextarea(inp, list[step]); inp.focus();
+        msg(`Đã soạn câu ${step + 1}/2 — bạn tự bấm gửi. (bấm lại để soạn câu kế)`, "#0f8a59");
+        step = (step + 1) % list.length;
+      } else if (mode === "semi") {
+        qlspSetTextarea(inp, list[step]); await sleep(150); qlspSendChat(inp);
+        msg(`Đã gửi câu ${step + 1}/2.`, "#0f8a59");
+        step = (step + 1) % list.length;
+      } else {
+        msg("Đang tự gửi…", "#ea580c");
+        for (let i = 0; i < list.length; i++) {
+          qlspSetTextarea(inp, list[i]); await sleep(200); qlspSendChat(inp);
+          msg(`Đã gửi câu ${i + 1}/${list.length}.`, "#0f8a59");
+          if (i < list.length - 1) await sleep(3500); // chờ nhân viên hỏi mã
+        }
+        msg("✔ Đã gửi xong kịch bản mở khiếu nại.", "#0f8a59");
+        step = 0;
+      }
+    });
+  }
+
   setInterval(() => {
+    injectComplaintBotPanel();
     injectAiDescriptionButton();
     injectStockQuickButtons();
     autoInjectPromotionSkuBadges();

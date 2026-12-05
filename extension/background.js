@@ -35,6 +35,22 @@ const THU_CHI_SHEET_NAME = "THU_CHI";
 const TRACKING_LOOKUP_TIMEOUT_MS = 8000;
 const THU_CHI_HEADERS = ["id", "ngay", "thu_chi", "truong", "mdh", "mvd", "so_tien", "so_tien_loi_nhuan"];
 
+// Apps Script proxy for the main extension. When selected in settings,
+// Sheets requests are sent to the Web App instead of using a client JWT.
+const nativeFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = async function (input, init = {}) {
+  const url = String(input);
+  if (!url.startsWith("https://sheets.googleapis.com/v4/")) return nativeFetch(input, init);
+  const cfg = await chrome.storage.local.get(["appsScriptApiUrl", "appsScriptApiToken", "connectionMode"]);
+  if (cfg.connectionMode !== "apps-script" || !cfg.appsScriptApiUrl) return nativeFetch(input, init);
+  const u = new URL(url); let body = {};
+  try { body = init.body ? JSON.parse(init.body) : {}; } catch (_) {}
+  const proxyBody = { action: "api", token: cfg.appsScriptApiToken || "", method: init.method || "GET", path: u.pathname.replace(/^\/v4\//, ""), query: Object.fromEntries(u.searchParams.entries()), body };
+  const proxy = await nativeFetch(cfg.appsScriptApiUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(proxyBody) });
+  const result = await proxy.json().catch(() => ({ ok: false, status: proxy.status, data: { error: { message: "Apps Script trả về dữ liệu không hợp lệ" } } }));
+  return new Response(JSON.stringify(result.data || result), { status: result.status || (result.ok ? 200 : 400), headers: { "Content-Type": "application/json" } });
+};
+
 async function getSpreadsheetId() {
   const res = await chrome.storage.local.get(["customSpreadsheetId"]);
   if (res.customSpreadsheetId && res.customSpreadsheetId.trim()) {
@@ -3376,6 +3392,11 @@ function invalidateDhCache() {
 }
 
 async function getGoogleAccessToken() {
+  const proxyConfig = await chrome.storage.local.get(["appsScriptApiUrl", "connectionMode"]);
+  if (proxyConfig.connectionMode === "apps-script" && proxyConfig.appsScriptApiUrl) return "apps-script-proxy";
+  const directConfig = await chrome.storage.local.get(["serviceAccountEmail", "privateKey"]);
+  if (directConfig.serviceAccountEmail) GOOGLE_SHEET_CONFIG.serviceAccountEmail = directConfig.serviceAccountEmail;
+  if (directConfig.privateKey) GOOGLE_SHEET_CONFIG.privateKey = directConfig.privateKey.replace(/\\n/g, "\n");
   const cachedToken = googleTokenCache.get(GOOGLE_SHEETS_SCOPE);
 
   if (cachedToken?.accessToken && Date.now() < cachedToken.expiry - 300000) {

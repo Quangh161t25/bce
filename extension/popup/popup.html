@@ -27,6 +27,7 @@
     <button class="tab-btn" data-tab="tab-clone-manual">Sao chép tay</button>
     <button class="tab-btn" data-tab="tab-order-tool">Đơn Tool</button>
     <button class="tab-btn" data-tab="tab-settings">Cài đặt</button>
+    <button class="tab-btn" data-tab="tab-hh-api">Hàng hoàn API</button>
     <button class="tab-btn" data-tab="tab-san-pham">Sản phẩm</button>
     <button class="tab-btn" data-tab="tab-don-shopee">Đơn Shopee</button>
     <button class="tab-btn" data-tab="tab-shop-spy">Shop Spy</button>
@@ -2106,7 +2107,14 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
 
 <div style="margin-bottom: 20px; padding: 10px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0;">
 <label for="config-spreadsheet-id" style="font-size: 13px; font-weight: bold; display: block; margin-bottom: 5px; color: #1e293b;">Google Spreadsheet ID</label>
-<input type="text" id="config-spreadsheet-id" style="width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px;" placeholder="Dán ID hoặc link Google Sheet vào đây (tự động đồng bộ)...">
+<div style="display:flex;gap:6px"><input type="text" id="config-spreadsheet-id" style="flex:1;min-width:0;padding: 8px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px;" placeholder="Dán ID hoặc link Google Sheet vào đây (tự động đồng bộ)..."><button type="button" id="btn-check-spreadsheet" class="ghost" style="width:auto;white-space:nowrap;padding:6px 10px">✓ Kiểm tra</button></div>
+<label for="config-service-account-email" style="font-size: 13px; font-weight: bold; display: block; margin: 10px 0 5px; color: #1e293b;">Service Account Email</label>
+<input type="email" id="config-service-account-email" style="width:100%;padding:8px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:4px;font-size:13px" placeholder="ten-tai-khoan@du-an.iam.gserviceaccount.com">
+<label for="config-private-key" style="font-size: 13px; font-weight: bold; display: block; margin: 10px 0 5px; color: #1e293b;">Private Key</label>
+<textarea id="config-private-key" rows="4" style="width:100%;padding:8px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;resize:vertical" placeholder="-----BEGIN PRIVATE KEY----- ... -----END PRIVATE KEY-----"></textarea>
+<label for="config-apps-script-url" style="font-size: 13px; font-weight: bold; display: block; margin: 12px 0 5px; color: #1e293b;">Link API Apps Script Web App</label>
+<div style="display:flex;gap:6px"><input type="url" id="config-apps-script-url" style="flex:1;min-width:0;padding: 8px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px;" placeholder="https://script.google.com/macros/s/.../exec"><button type="button" id="btn-check-apps-script" class="ghost" style="width:auto;white-space:nowrap;padding:6px 10px">✓ Kiểm tra</button></div>
+<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px"><label><input type="radio" name="connection-mode" id="connection-mode-sheet" value="sheet" checked> Dùng Google Spreadsheet ID</label><label><input type="radio" name="connection-mode" id="connection-mode-apps-script" value="apps-script"> Dùng Link API Apps Script</label></div>
 
 <button id="btn-save-config" type="button" class="primary-action" style="width: 100%; margin-top: 10px;">🔄 Lưu & Đồng bộ dữ liệu Sheet</button>
 <p id="save-config-status" style="margin-top: 8px; margin-bottom: 0; font-size: 12px; color: #22c55e; font-weight: bold;"></p>
