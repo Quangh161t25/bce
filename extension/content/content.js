@@ -5349,7 +5349,6 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     const productSkuCol = findSheetCol(["sku san pham", "sku sản phẩm"], 4);
     const skuCol = findSheetCol(["sku phan loai", "sku phân loại", "sku", "ma sku", "mã sku"], 5);
     const gianCol = findSheetCol(["ma gian", "mã gian", "gian", "shop code"], 11);
-    const idSpCol = findSheetCol(["id_sp", "id sp", "ma sp", "mã sp", "item_id", "itemid", "id san pham", "id sản phẩm", "id"], -1);
 
     for (const nameEl of document.querySelectorAll("div.item-name, .order-item-name, [class*='product-name'], [class*='item-name'], [class*='goods-name']")) {
       if (nameEl.classList?.contains('shopee-qlsp-sku-display') || nameEl.closest('.shopee-qlsp-sku-display')) continue;
@@ -5401,11 +5400,22 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
             e.stopPropagation();
             window.open(`https://banhang.shopee.vn/portal/product/${editId}`, "_blank");
           });
+
+          // N\u00fat S\u1eeda KM ngay c\u1ea1nh t\u00ean SP (item_id l\u1ea5y t\u1eeb ngo\u1eb7c [<id> ...] = id trong link S\u1eeda SP)
+          if (typeof openKmEditModal === "function" && !nameEl.querySelector(".qlsp-km-name-btn")) {
+            const kmBtn = document.createElement("button");
+            kmBtn.type = "button";
+            kmBtn.className = "qlsp-km-name-btn";
+            kmBtn.textContent = "\u270f\ufe0f S\u1eeda KM";
+            kmBtn.title = `S\u1eeda khuy\u1ebfn m\u00e3i (ID ${editId})`;
+            kmBtn.style.cssText = "margin-left:6px;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle";
+            kmBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openKmEditModal(editId, nameEl); });
+            nameEl.appendChild(kmBtn);
+          }
         }
       }
 
       let matchedSku = null;
-      let matchedItemId = "";
 
       // 2 vòng tìm kiếm: Vòng 1 ưu tiên đúng mã gian, Vòng 2 tìm toàn sheet SP_SHOPEE nếu không thấy
       const gianPasses = maGian ? [maGian, null] : [null];
@@ -5440,7 +5450,6 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
 
           if (isNameMatch && isVarMatch) {
             matchedSku = sheetSku;
-            if (idSpCol >= 0) matchedItemId = String(row[idSpCol] || "").trim();
             break;
           }
         }
@@ -5477,21 +5486,6 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         });
 
         skuDiv.append(copyBtn);
-
-        // Nút Sửa KM (mở popup khuyến mãi như ở Danh sách sản phẩm) nếu lấy được item_id từ cột id_sp của SP_SHOPEE
-        if (matchedItemId && /^\d{3,}$/.test(matchedItemId) && typeof openKmEditModal === "function") {
-          const kmBtn = document.createElement("button");
-          kmBtn.type = "button";
-          kmBtn.textContent = "✏️ Sửa KM";
-          kmBtn.title = `Sửa khuyến mãi SP #${matchedItemId}`;
-          kmBtn.style.cssText = "margin-left:6px;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle";
-          kmBtn.addEventListener("click", (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            openKmEditModal(matchedItemId, nameEl);
-          });
-          skuDiv.append(kmBtn);
-        }
 
         if (varEl) {
           varEl.insertAdjacentElement("afterend", skuDiv);

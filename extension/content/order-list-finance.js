@@ -216,13 +216,7 @@
           inp.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){inp.blur();}});
           inp.addEventListener('input',()=>{inp.style.width=Math.min(520,Math.max(120,inp.value.length*7+16))+'px';});
           inp.style.width=Math.min(520,Math.max(120,sku.length*7+16))+'px';
-          // Nút Sửa KM: tra item_id tu SKU roi mo popup khuyen mai (openKmEditModal o content.js)
-          const kmBtn=document.createElement('button');kmBtn.type='button';kmBtn.textContent='✏️ Sửa KM';
-          kmBtn.title='Sửa khuyến mãi (SKU '+sku+')';
-          kmBtn.style.cssText='margin-left:6px;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold';
-          for(const ev of ['pointerdown','pointerup','mousedown','mouseup','dblclick'])kmBtn.addEventListener(ev,e=>e.stopPropagation());
-          kmBtn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(typeof window.__qlspOpenKmBySku==='function')window.__qlspOpenKmBySku(sku,kmBtn);else alert('Chưa sẵn sàng, hãy tải lại trang.');});
-          tag.append(label,copy0,lbl2,inp,kmBtn);skuRow.append(tag);
+          tag.append(label,copy0,lbl2,inp);skuRow.append(tag);
         });
         if(skuRow.childElementCount){body.append(skuRow);panel.parentElement?.setAttribute('data-qlsp-fin-sku','1');}
       }
