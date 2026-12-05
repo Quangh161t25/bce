@@ -5386,6 +5386,24 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       const normItemVar = normalizeText(varText).toLowerCase();
       const cleanItemVar = normItemVar.replace(/^(?:variation|ph\u00e2n lo\u1ea1i h\u00e0ng|ph\u00e2n lo\u1ea1i)\s*:\s*/i, "").trim();
 
+      // B\u1ea5m v\u00e0o T\u00caN s\u1ea3n ph\u1ea9m -> m\u1edf trang S\u1eeda s\u1ea3n ph\u1ea9m. item_id l\u1ea5y t\u1eeb ngo\u1eb7c [<id> ...] trong ph\u00e2n lo\u1ea1i.
+      if (!nameEl.dataset.qlspNameLinked) {
+        const idm = (varText || "").match(/\[(\d{6,16})\b/)
+          || (nameEl.closest('div.item, .order-item, [class*="order-item"], tr')?.textContent || "").match(/\[(\d{6,16})\b/);
+        const editId = idm ? idm[1] : "";
+        if (editId) {
+          nameEl.dataset.qlspNameLinked = "1";
+          nameEl.style.cursor = "pointer";
+          nameEl.title = `M\u1edf trang S\u1eeda s\u1ea3n ph\u1ea9m (ID ${editId})`;
+          nameEl.addEventListener("click", (e) => {
+            if (e.target.closest("button, a, input")) return; // \u0111\u1ec3 n\u00fat C / link kh\u00e1c ho\u1ea1t \u0111\u1ed9ng
+            e.preventDefault();
+            e.stopPropagation();
+            window.open(`https://banhang.shopee.vn/portal/product/${editId}`, "_blank");
+          });
+        }
+      }
+
       let matchedSku = null;
       let matchedItemId = "";
 
