@@ -5385,35 +5385,25 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       const normItemVar = normalizeText(varText).toLowerCase();
       const cleanItemVar = normItemVar.replace(/^(?:variation|ph\u00e2n lo\u1ea1i h\u00e0ng|ph\u00e2n lo\u1ea1i)\s*:\s*/i, "").trim();
 
-      // B\u1ea5m v\u00e0o T\u00caN s\u1ea3n ph\u1ea9m -> m\u1edf trang S\u1eeda s\u1ea3n ph\u1ea9m. item_id l\u1ea5y t\u1eeb ngo\u1eb7c [<id> ...] trong ph\u00e2n lo\u1ea1i.
-      if (!nameEl.dataset.qlspNameLinked) {
-        const idm = (varText || "").match(/\[(\d{6,16})\b/)
-          || (nameEl.closest('div.item, .order-item, [class*="order-item"], tr')?.textContent || "").match(/\[(\d{6,16})\b/);
-        const editId = idm ? idm[1] : "";
+      // N\u00fat S\u1eeda KM c\u1ea1nh t\u00ean SP. item_id L\u1ea4Y T\u1eea LINK /portal/product/<id> tr\u00ean d\u00f2ng \u0111\u01a1n
+      // (s\u1ed1 trong ngo\u1eb7c [..] l\u00e0 model_id ph\u00e2n lo\u1ea1i, KH\u00d4NG ph\u1ea3i item_id -> d\u00f9ng s\u1ebd "product not found").
+      if (!nameEl.dataset.qlspKmBtn && typeof openKmEditModal === "function") {
+        const row = nameEl.closest('div.item, .order-item, [class*="order-item"], tr') || nameEl.parentElement;
+        const linkEl = (nameEl.closest('a[href*="/portal/product/"]'))
+          || (row && row.querySelector('a[href*="/portal/product/"]'))
+          || (nameEl.parentElement && nameEl.parentElement.querySelector('a[href*="/portal/product/"]'));
+        const m = linkEl && (linkEl.getAttribute("href") || "").match(/\/portal\/product\/(\d+)/);
+        const editId = m ? m[1] : "";
         if (editId) {
-          nameEl.dataset.qlspNameLinked = "1";
-          nameEl.style.cursor = "pointer";
-          nameEl.title = `M\u1edf trang S\u1eeda s\u1ea3n ph\u1ea9m (ID ${editId})`;
-          nameEl.addEventListener("click", (e) => {
-            if (e.target.closest("button, a, input")) return; // \u0111\u1ec3 n\u00fat C / link kh\u00e1c ho\u1ea1t \u0111\u1ed9ng
-            e.preventDefault();
-            e.stopPropagation();
-            window.open(`https://banhang.shopee.vn/portal/product/${editId}`, "_blank");
-          });
-
-          // N\u00fat S\u1eeda KM ngay c\u1ea1nh t\u00ean SP (item_id l\u1ea5y t\u1eeb ngo\u1eb7c [<id> ...] = id trong link S\u1eeda SP).
-          // Ch\u00e8n RA NGO\u00c0I th\u1ebb t\u00ean (sibling) v\u00ec th\u1ebb t\u00ean th\u01b0\u1eddng overflow:hidden + "\u2026" -> n\u00fat n\u1eb1m trong s\u1ebd b\u1ecb c\u1eaft.
-          if (typeof openKmEditModal === "function" && !nameEl.dataset.qlspKmBtn) {
-            nameEl.dataset.qlspKmBtn = "1";
-            const kmBtn = document.createElement("button");
-            kmBtn.type = "button";
-            kmBtn.className = "qlsp-km-name-btn";
-            kmBtn.textContent = "\u270f\ufe0f S\u1eeda KM";
-            kmBtn.title = `S\u1eeda khuy\u1ebfn m\u00e3i (ID ${editId})`;
-            kmBtn.style.cssText = "display:inline-block;margin:3px 0 0 0;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle";
-            kmBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openKmEditModal(editId, nameEl); });
-            nameEl.insertAdjacentElement("afterend", kmBtn);
-          }
+          nameEl.dataset.qlspKmBtn = "1";
+          const kmBtn = document.createElement("button");
+          kmBtn.type = "button";
+          kmBtn.className = "qlsp-km-name-btn";
+          kmBtn.textContent = "\u270f\ufe0f S\u1eeda KM";
+          kmBtn.title = `S\u1eeda khuy\u1ebfn m\u00e3i (ID ${editId})`;
+          kmBtn.style.cssText = "display:inline-block;margin:3px 0 0 0;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle";
+          kmBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openKmEditModal(editId, nameEl); });
+          nameEl.insertAdjacentElement("afterend", kmBtn);
         }
       }
 
