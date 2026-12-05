@@ -5349,6 +5349,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     const productSkuCol = findSheetCol(["sku san pham", "sku sản phẩm"], 4);
     const skuCol = findSheetCol(["sku phan loai", "sku phân loại", "sku", "ma sku", "mã sku"], 5);
     const gianCol = findSheetCol(["ma gian", "mã gian", "gian", "shop code"], 11);
+    const idSpCol = findSheetCol(["id_sp", "id sp", "ma sp", "mã sp", "item_id", "itemid", "id san pham", "id sản phẩm", "id"], -1);
 
     for (const nameEl of document.querySelectorAll("div.item-name, .order-item-name, [class*='product-name'], [class*='item-name'], [class*='goods-name']")) {
       if (nameEl.classList?.contains('shopee-qlsp-sku-display') || nameEl.closest('.shopee-qlsp-sku-display')) continue;
@@ -5386,6 +5387,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       const cleanItemVar = normItemVar.replace(/^(?:variation|ph\u00e2n lo\u1ea1i h\u00e0ng|ph\u00e2n lo\u1ea1i)\s*:\s*/i, "").trim();
 
       let matchedSku = null;
+      let matchedItemId = "";
 
       // 2 vòng tìm kiếm: Vòng 1 ưu tiên đúng mã gian, Vòng 2 tìm toàn sheet SP_SHOPEE nếu không thấy
       const gianPasses = maGian ? [maGian, null] : [null];
@@ -5420,6 +5422,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
 
           if (isNameMatch && isVarMatch) {
             matchedSku = sheetSku;
+            if (idSpCol >= 0) matchedItemId = String(row[idSpCol] || "").trim();
             break;
           }
         }
@@ -5456,7 +5459,22 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         });
 
         skuDiv.append(copyBtn);
-        
+
+        // Nút Sửa KM (mở popup khuyến mãi như ở Danh sách sản phẩm) nếu lấy được item_id từ cột id_sp của SP_SHOPEE
+        if (matchedItemId && /^\d{3,}$/.test(matchedItemId) && typeof openKmEditModal === "function") {
+          const kmBtn = document.createElement("button");
+          kmBtn.type = "button";
+          kmBtn.textContent = "✏️ Sửa KM";
+          kmBtn.title = `Sửa khuyến mãi SP #${matchedItemId}`;
+          kmBtn.style.cssText = "margin-left:6px;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle";
+          kmBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openKmEditModal(matchedItemId, nameEl);
+          });
+          skuDiv.append(kmBtn);
+        }
+
         if (varEl) {
           varEl.insertAdjacentElement("afterend", skuDiv);
         } else {
