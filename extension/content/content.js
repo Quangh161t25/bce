@@ -5388,10 +5388,16 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       // N\u00fat S\u1eeda KM c\u1ea1nh t\u00ean SP. item_id L\u1ea4Y T\u1eea LINK /portal/product/<id> tr\u00ean d\u00f2ng \u0111\u01a1n
       // (s\u1ed1 trong ngo\u1eb7c [..] l\u00e0 model_id ph\u00e2n lo\u1ea1i, KH\u00d4NG ph\u1ea3i item_id -> d\u00f9ng s\u1ebd "product not found").
       if (!nameEl.dataset.qlspKmBtn && typeof openKmEditModal === "function") {
-        const row = nameEl.closest('div.item, .order-item, [class*="order-item"], tr') || nameEl.parentElement;
-        const linkEl = (nameEl.closest('a[href*="/portal/product/"]'))
-          || (row && row.querySelector('a[href*="/portal/product/"]'))
-          || (nameEl.parentElement && nameEl.parentElement.querySelector('a[href*="/portal/product/"]'));
+        // Tìm link /portal/product/<id> gần tên SP nhất: leo lên tối đa 6 cấp cha, mỗi cấp quét con.
+        let linkEl = nameEl.closest('a[href*="/portal/product/"]');
+        if (!linkEl) {
+          let anc = nameEl;
+          for (let i = 0; i < 6 && anc; i++) {
+            const found = anc.querySelector && anc.querySelector('a[href*="/portal/product/"]');
+            if (found) { linkEl = found; break; }
+            anc = anc.parentElement;
+          }
+        }
         const m = linkEl && (linkEl.getAttribute("href") || "").match(/\/portal\/product\/(\d+)/);
         const editId = m ? m[1] : "";
         if (editId) {
@@ -20084,7 +20090,7 @@ QUY TẮC BẮT BUỘC TRẢ LỜI:
     highlightZeroStockProducts();
     injectWebchatAiAssistantButton();
     injectShopeeImageCopyLinkButtons();
-    if (isOrderListPage()) {
+    if (typeof isOrderListPage === "function" && typeof updateCopyAllButtonColors === "function" && isOrderListPage()) {
       updateCopyAllButtonColors();
     }
     if (typeof autoBroadcastSellerOrderDetail === "function") {
