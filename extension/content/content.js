@@ -20081,8 +20081,31 @@ QUY TẮC BẮT BUỘC TRẢ LỜI:
     });
   }
 
+  // Trang Đơn hàng: gắn nút "Sửa KM" cạnh MỖI link sản phẩm (/portal/product/<id>).
+  // Bám theo link (ảnh SP) vì tên SP nằm trong popover tách rời, không có link gần đó.
+  function injectOrderKmButtons() {
+    if (!/\/portal\/sale\/order/.test(location.pathname)) return;
+    if (typeof openKmEditModal !== "function") return;
+    document.querySelectorAll('a[href*="/portal/product/"]').forEach((a) => {
+      if (a.dataset.qlspKmBtn) return;
+      const m = (a.getAttribute("href") || "").match(/\/portal\/product\/(\d+)/);
+      if (!m) return;
+      a.dataset.qlspKmBtn = "1";
+      const editId = m[1];
+      const kmBtn = document.createElement("button");
+      kmBtn.type = "button";
+      kmBtn.className = "qlsp-km-name-btn";
+      kmBtn.textContent = "✏️ Sửa KM";
+      kmBtn.title = `Sửa khuyến mãi (ID ${editId})`;
+      kmBtn.style.cssText = "display:inline-block;margin:3px 2px 0 2px;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle;white-space:nowrap";
+      kmBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openKmEditModal(editId, a); });
+      a.insertAdjacentElement("afterend", kmBtn);
+    });
+  }
+
   setInterval(() => {
     injectComplaintBotPanel();
+    injectOrderKmButtons();
     injectAiDescriptionButton();
     injectStockQuickButtons();
     autoInjectPromotionSkuBadges();
