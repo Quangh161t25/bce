@@ -5401,16 +5401,18 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
             window.open(`https://banhang.shopee.vn/portal/product/${editId}`, "_blank");
           });
 
-          // N\u00fat S\u1eeda KM ngay c\u1ea1nh t\u00ean SP (item_id l\u1ea5y t\u1eeb ngo\u1eb7c [<id> ...] = id trong link S\u1eeda SP)
-          if (typeof openKmEditModal === "function" && !nameEl.querySelector(".qlsp-km-name-btn")) {
+          // N\u00fat S\u1eeda KM ngay c\u1ea1nh t\u00ean SP (item_id l\u1ea5y t\u1eeb ngo\u1eb7c [<id> ...] = id trong link S\u1eeda SP).
+          // Ch\u00e8n RA NGO\u00c0I th\u1ebb t\u00ean (sibling) v\u00ec th\u1ebb t\u00ean th\u01b0\u1eddng overflow:hidden + "\u2026" -> n\u00fat n\u1eb1m trong s\u1ebd b\u1ecb c\u1eaft.
+          if (typeof openKmEditModal === "function" && !nameEl.dataset.qlspKmBtn) {
+            nameEl.dataset.qlspKmBtn = "1";
             const kmBtn = document.createElement("button");
             kmBtn.type = "button";
             kmBtn.className = "qlsp-km-name-btn";
             kmBtn.textContent = "\u270f\ufe0f S\u1eeda KM";
             kmBtn.title = `S\u1eeda khuy\u1ebfn m\u00e3i (ID ${editId})`;
-            kmBtn.style.cssText = "margin-left:6px;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle";
+            kmBtn.style.cssText = "display:inline-block;margin:3px 0 0 0;border:1px solid #ea580c;background:#fff7ed;color:#c2410c;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:12px;font-weight:bold;vertical-align:middle";
             kmBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openKmEditModal(editId, nameEl); });
-            nameEl.appendChild(kmBtn);
+            nameEl.insertAdjacentElement("afterend", kmBtn);
           }
         }
       }
