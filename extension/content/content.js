@@ -18692,7 +18692,8 @@ async function extractProductDataAndSave() {
 
   function injectStockQuickButtons() {
     if (!window.location.href.includes('banhang.shopee.vn/portal/product')) return;
-    injectFloatingStockPanel();
+    // Đã bỏ panel nổi "Điền Kho Nhanh" theo yêu cầu -> dọn nếu còn sót
+    document.getElementById('shopee-qlsp-floating-stock-panel')?.remove();
     injectBatchApplyButtons();
     processBatchInputs();
     processVariationTables();
