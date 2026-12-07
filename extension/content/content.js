@@ -5892,6 +5892,30 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
   const kmPriceVnd = (raw) => { const n = Number(raw) || 0; return n > 1e7 ? Math.round(n / KM_PRICE_SCALE) : Math.round(n); };
   const kmFmt = (n) => (Number(n) || 0).toLocaleString("vi-VN") + "đ";
 
+  // Bản đồ mã kho (location_id) -> tên kho (vd "Hà Nội", "Hồ Chí Minh") — cache trong phiên
+  let _kmWhMap = null;
+  async function kmWarehouses() {
+    if (_kmWhMap) return _kmWhMap;
+    const map = new Map();
+    try {
+      const d = await kmGet("/api/v3/product/get_shop_warehouse/");
+      const list = (d && (d.warehouse_list || d.list)) || [];
+      for (const w of list) {
+        const lid = String(w.location_id || w.warehouse_id || "");
+        if (lid) map.set(lid, String(w.warehouse_name || w.name || "").trim() || ("Kho " + lid));
+      }
+    } catch (e) { console.warn("[km] get_shop_warehouse lỗi", e); }
+    _kmWhMap = map;
+    return map;
+  }
+  // Tên gọn cho kho: HN/HCM nếu nhận ra, ngược lại cắt ngắn
+  const kmWhShort = (name) => {
+    const s = String(name || "").toLowerCase();
+    if (s.includes("hồ chí minh") || s.includes("ho chi minh") || /\bhcm\b/.test(s) || s.includes("sài gòn") || s.includes("sai gon")) return "HCM";
+    if (s.includes("hà nội") || s.includes("ha noi") || /\bhn\b/.test(s)) return "Hà Nội";
+    return String(name || "Kho").trim();
+  };
+
   // Đọc phân loại của 1 SP: [{ modelId, name, sku, price, stock, image, tierIndex }]
   async function kmGetModels(itemId) {
     const d = await kmGet("/api/v3/product/get_product_info", { product_id: itemId, is_draft: false });
@@ -5915,9 +5939,12 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       const ti = m.tier_index || [];
       const pi = m.price_info || {};
       const ssi = m.stock_detail && Array.isArray(m.stock_detail.seller_stock_info) ? m.stock_detail.seller_stock_info : [];
+      const active = ssi.filter((l) => !l.is_disabled);
       const stock = ssi.length
-        ? ssi.filter((l) => !l.is_disabled).reduce((a, l) => a + (parseInt(l.sellable_stock, 10) || 0), 0)
+        ? active.reduce((a, l) => a + (parseInt(l.sellable_stock, 10) || 0), 0)
         : (parseInt((m.stock_detail && m.stock_detail.total_available_stock) ?? m.stock ?? m.normal_stock, 10) || 0);
+      // Tồn theo từng kho (location_id). Rỗng/không có mã kho -> 1 kho mặc định
+      const stockList = active.filter((l) => l.location_id).map((l) => ({ locationId: String(l.location_id), stock: parseInt(l.sellable_stock, 10) || 0 }));
       const price = Math.round(parseFloat(pi.input_normal_price ?? pi.normal_price) || 0);
       const promo = Math.round(parseFloat(pi.input_promotion_price ?? pi.promotion_price) || 0);
       return {
@@ -5927,6 +5954,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         price,
         promo: (promo > 0 && promo < price) ? promo : 0, // Giá KM (giá sau giảm) nếu đang có
         stock,
+        stockList, // tồn theo từng kho: [{locationId, stock}]
         image: optImg(ti) || pImg || "",
         tierIndex: ti,
       };
@@ -6019,12 +6047,14 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
   }
 
   // Ghi Tồn kho 1 phân loại (update_product_info + stock_setting_list) — đọc lại raw để lấy mã kho
-  async function kmUpdateStock(itemId, modelId, newStock) {
+  // locationId: mã kho cần đổi; nếu bỏ trống -> đổi kho đầu tiên (giữ nguyên các kho còn lại)
+  async function kmUpdateStock(itemId, modelId, newStock, locationId) {
     const d = await kmGet("/api/v3/product/get_product_info", { product_id: itemId, is_draft: false });
     const p = d && (d.product_info || d);
     const models = (p && Array.isArray(p.model_list) && p.model_list.length) ? p.model_list : [{ id: 0, tier_index: [] }];
     const idOf = (m) => Number(m.id ?? m.model_id ?? 0);
     const single = Math.max(0, parseInt(newStock, 10) || 0);
+    const wantLoc = locationId != null && locationId !== "" ? String(locationId) : "";
     const modelList = models.map((m) => {
       const isTarget = idOf(m) === Number(modelId) || models.length === 1;
       if (!isTarget) return { id: idOf(m), tier_index: m.tier_index || [0], stock_setting_list: kmCurStockList(m) }; // giữ nguyên tồn model khác
@@ -6033,8 +6063,13 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       if (!cur.length || (cur.length === 1 && !cur[0].location_id)) {
         ssl = [{ sellable_stock: single }];
       } else {
-        const first = cur.find((l) => !l.is_disabled) || cur[0];
-        ssl = [{ location_id: String(first.location_id), sellable_stock: single }];
+        const active = cur.filter((l) => !l.is_disabled);
+        // Giữ nguyên tồn mọi kho, chỉ đổi kho mục tiêu (hoặc kho đầu nếu không chỉ định)
+        const targetLoc = wantLoc || String((active[0] || cur[0]).location_id);
+        ssl = active.map((l) => ({
+          location_id: String(l.location_id),
+          sellable_stock: String(l.location_id) === targetLoc ? single : (parseInt(l.sellable_stock, 10) || 0),
+        }));
       }
       return { id: idOf(m), tier_index: m.tier_index || [0], stock_setting_list: ssl };
     });
@@ -6079,9 +6114,18 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
 
     const body = box.querySelector(".km-body");
-    kmGetModels(itemId).then((models) => {
+    Promise.all([kmGetModels(itemId), kmWarehouses()]).then(([models, whMap]) => {
       box._models = models;
       const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      // Ô tồn kho: hiện tồn theo TỪNG kho (vd Hà Nội / HCM), mỗi kho có nút sửa + đặt nhanh 0/1000
+      const stockCellHtml = (mo) => {
+        const list = Array.isArray(mo.stockList) && mo.stockList.length ? mo.stockList : [{ locationId: "", stock: mo.stock }];
+        const multi = list.length > 1;
+        return list.map((w) => {
+          const nm = multi ? `<span class="km-wh-name" style="color:#888;font-size:11px;margin-right:4px">${esc(kmWhShort(whMap.get(w.locationId) || w.locationId))}:</span>` : "";
+          return `<div class="km-wh" data-loc="${esc(w.locationId)}" style="white-space:nowrap${multi ? ";margin:1px 0;text-align:right" : ""}">${nm}<span class="km-v">${w.stock}</span> <button class="km-e" data-f="stock" title="Sửa tồn">✏️</button> <button class="km-qs" data-v="0" title="Đặt tồn = 0" style="margin-left:3px;border:1px solid #ddd;background:#f3f4f6;border-radius:4px;padding:1px 6px;cursor:pointer;font-size:12px">0</button><button class="km-qs" data-v="1000" title="Đặt tồn = 1000" style="margin-left:2px;border:1px solid #bbf7d0;background:#f0fdf4;color:#15803d;border-radius:4px;padding:1px 6px;cursor:pointer;font-size:12px">1000</button></div>`;
+        }).join("");
+      };
       const rows = models.map((mo) => {
         return `<tr data-mid="${mo.modelId}" style="border-bottom:1px solid #f1f1f1">
           <td style="padding:6px 4px"><img src="${esc(mo.image)}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;background:#f3f4f6" onerror="this.style.visibility='hidden'"></td>
@@ -6089,7 +6133,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
           <td class="km-c-sku" style="padding:6px 4px;min-width:190px;white-space:nowrap"><span class="km-v">${esc(mo.sku) || "—"}</span> <button class="km-e" data-f="sku" title="Sửa SKU">✏️</button></td>
           <td style="padding:6px 4px;text-align:right;color:#555">${kmFmt(mo.price)}</td>
           <td class="km-c-km" style="padding:6px 4px;text-align:right"><span class="km-v">${mo.promo ? kmFmt(mo.promo) : "—"}</span> <button class="km-e" data-f="km" title="Sửa Giá KM">✏️</button></td>
-          <td class="km-c-stock" style="padding:6px 4px;text-align:right;white-space:nowrap"><span class="km-v">${mo.stock}</span> <button class="km-e" data-f="stock" title="Sửa tồn">✏️</button> <button class="km-qs" data-v="0" title="Đặt tồn = 0" style="margin-left:3px;border:1px solid #ddd;background:#f3f4f6;border-radius:4px;padding:1px 6px;cursor:pointer;font-size:12px">0</button><button class="km-qs" data-v="1000" title="Đặt tồn = 1000" style="margin-left:2px;border:1px solid #bbf7d0;background:#f0fdf4;color:#15803d;border-radius:4px;padding:1px 6px;cursor:pointer;font-size:12px">1000</button></td>
+          <td class="km-c-stock" style="padding:6px 4px;text-align:right;white-space:nowrap">${stockCellHtml(mo)}</td>
         </tr>`;
       }).join("");
       body.innerHTML = `
@@ -6116,13 +6160,19 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         const mid = Number(tr.dataset.mid);
         const mo = models.find((x) => x.modelId === mid);
         const val = Number(qs.dataset.v) || 0;
-        const span = tr.querySelector(".km-c-stock .km-v");
+        const whEl = qs.closest(".km-wh");
+        const loc = whEl ? whEl.dataset.loc : "";
+        const span = (whEl || tr).querySelector(".km-v");
         const msg = body.querySelector(".km-msg");
         const old = qs.textContent; qs.disabled = true;
         msg.style.color = "#ea580c"; msg.textContent = "Đang lưu tồn…";
         try {
-          const n = await kmUpdateStock(itemId, mid, val);
-          mo.stock = n; if (span) span.textContent = String(n);
+          const n = await kmUpdateStock(itemId, mid, val, loc);
+          if (loc && Array.isArray(mo.stockList)) {
+            const w = mo.stockList.find((x) => x.locationId === loc); if (w) w.stock = n;
+            mo.stock = mo.stockList.reduce((a, x) => a + x.stock, 0);
+          } else { mo.stock = n; }
+          if (span) span.textContent = String(n);
           msg.style.color = "#0f8a59"; msg.textContent = "✔ Đã đặt tồn = " + n;
         } catch (err) {
           console.error("[km.qs] LỖI:", err.response || err);
@@ -6139,8 +6189,11 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         const field = btn.dataset.f;
         const mo = models.find((x) => x.modelId === mid);
         if (td.querySelector(".km-inp")) return;
-        const span = td.querySelector(".km-v");
-        const cur = field === "sku" ? mo.sku : field === "stock" ? String(mo.stock) : (mo.promo ? String(mo.promo) : "");
+        const whEl = btn.closest(".km-wh");
+        const scope = whEl || td;
+        const loc = whEl ? whEl.dataset.loc : "";
+        const span = scope.querySelector(".km-v");
+        const cur = field === "sku" ? mo.sku : field === "stock" ? String(span.textContent || "").trim() : (mo.promo ? String(mo.promo) : "");
         const inp = document.createElement("input");
         inp.className = "km-inp";
         inp.value = cur;
@@ -6157,7 +6210,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         noBtn.style.cssText = "margin-left:3px;border:1px solid #ddd;background:#f3f4f6;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:12px";
         span.style.display = "none";
         btn.style.display = "none";
-        td.append(inp, okBtn, noBtn);
+        scope.append(inp, okBtn, noBtn);
         inp.focus(); inp.select();
         const msg = body.querySelector(".km-msg");
         const cleanup = () => { inp._kmDd?.remove(); inp.remove(); okBtn.remove(); noBtn.remove(); };
@@ -6172,8 +6225,12 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
               mo.sku = val; restore(val || "—");
               msg.style.color = "#0f8a59"; msg.textContent = "✔ Đã lưu SKU";
             } else if (field === "stock") {
-              const n = await kmUpdateStock(itemId, mid, val);
-              mo.stock = n; restore(String(n));
+              const n = await kmUpdateStock(itemId, mid, val, loc);
+              if (loc && Array.isArray(mo.stockList)) {
+                const w = mo.stockList.find((x) => x.locationId === loc); if (w) w.stock = n;
+                mo.stock = mo.stockList.reduce((a, x) => a + x.stock, 0);
+              } else { mo.stock = n; }
+              restore(String(n));
               msg.style.color = "#0f8a59"; msg.textContent = "✔ Đã lưu tồn kho";
             } else {
               const promoInput = Number(body.querySelector(".km-promo").value.trim()) || 0;
@@ -18015,6 +18072,28 @@ async function extractProductDataAndSave() {
 
 // Tính năng thêm nút Viết mô tả bằng AI
 (function() {
+  // Tìm NHÃN "Mô tả sản phẩm" chuẩn (phần tử nhỏ nhất khớp đúng, không phải container to)
+  function findDescLabel() {
+    const norm = (s) => String(s || "").replace(/\*/g, "").trim().toLowerCase();
+    const cands = Array.from(document.querySelectorAll('label, span, div')).filter((el) => {
+      const t = norm(el.textContent);
+      if (t !== "mô tả sản phẩm" && t !== "product description") return false;
+      // Phải là phần tử lá (không bọc nhiều con) để lấy đúng nhãn
+      return el.children.length <= 1 && el.textContent.length < 40;
+    });
+    // Ưu tiên nhãn đang hiển thị
+    return cands.find((el) => el.offsetParent !== null) || cands[0] || null;
+  }
+
+  // Tìm đúng khung soạn thảo Mô tả (rich-text), KHÔNG lấy nhầm ô SKU phân loại (textarea thường)
+  function findDescEditor() {
+    const editors = Array.from(document.querySelectorAll('.ProseMirror, [contenteditable="true"]'))
+      .filter((el) => el.offsetParent !== null);
+    if (editors.length) return editors[0];
+    // Dự phòng: chỉ textarea gắn với placeholder Mô tả
+    return document.querySelector('textarea[placeholder*="Mô tả"], textarea[placeholder*="mô tả"]');
+  }
+
   function injectAiDescriptionButton() {
     // Chỉ chạy trên trang tạo/sửa sản phẩm Shopee Seller
     if (!window.location.href.includes('banhang.shopee.vn/portal/product')) return;
@@ -18022,59 +18101,36 @@ async function extractProductDataAndSave() {
     // Tránh inject nhiều lần
     if (document.getElementById('btn-ai-description')) return;
 
-    // Tìm vùng nhập Mô tả sản phẩm
-    const labels = Array.from(document.querySelectorAll('label, div, span'));
-    const descLabel = labels.find(el => {
-      const t = el.textContent.trim().toLowerCase();
-      return t.includes("mô tả sản phẩm") || t.includes("product description");
-    });
-    
-    let targetContainer = null;
-    let editorElement = null;
+    // Chỉ gắn nút khi thấy đúng NHÃN "Mô tả sản phẩm"
+    const descLabel = findDescLabel();
+    if (!descLabel) return;
 
-    if (descLabel) {
-      // Khung soạn thảo thường nằm kế bên nhãn hoặc cùng container
-      const parentRow = descLabel.closest('.row, .flex, div[class*="product-edit"]') || descLabel.parentElement?.parentElement;
-      if (parentRow) {
-        editorElement = parentRow.querySelector('.ProseMirror, [contenteditable="true"], textarea');
-      }
-    }
-
-    // Dự phòng tìm editor theo class nếu không tìm thấy qua label
-    if (!editorElement) {
-      editorElement = document.querySelector('.ProseMirror, [contenteditable="true"], textarea[placeholder*="Mô tả"]');
-    }
-
-    if (editorElement) {
-      targetContainer = editorElement.closest('div[style*="border"], div[class*="editor"], .edit-content, .field-wrapper') || editorElement.parentElement;
-      if (!targetContainer) targetContainer = editorElement.parentElement;
-      
-      const btnContainer = document.createElement('div');
-      btnContainer.style.marginTop = '10px';
-      btnContainer.style.marginBottom = '10px';
-      btnContainer.style.textAlign = 'right';
-      btnContainer.style.width = '100%';
-
+    {
       const aiBtn = document.createElement('button');
       aiBtn.id = 'btn-ai-description';
       aiBtn.type = 'button';
       aiBtn.innerHTML = '✨ Viết mô tả bằng AI';
       aiBtn.style.cssText = `
-        background-color: #10b981; 
-        color: white; 
-        border: none; 
-        padding: 8px 16px; 
-        border-radius: 4px; 
-        font-weight: bold; 
+        background-color: #10b981;
+        color: white;
+        border: none;
+        padding: 3px 10px;
+        margin-left: 10px;
+        border-radius: 4px;
+        font-weight: bold;
         cursor: pointer;
-        font-size: 14px;
+        font-size: 12px;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
+        vertical-align: middle;
       `;
 
       aiBtn.addEventListener('click', async (e) => {
         e.preventDefault();
+        const editorElement = findDescEditor();
+        if (!editorElement) { alert("Không tìm thấy khung Mô tả sản phẩm. Hãy mở mục Mô tả rồi thử lại."); return; }
+        const labels = Array.from(document.querySelectorAll('label, div, span'));
         
         // Tìm tên sản phẩm
         let productName = "";
@@ -18138,14 +18194,8 @@ async function extractProductDataAndSave() {
         });
       });
 
-      btnContainer.appendChild(aiBtn);
-      
-      // Chèn ngay sau vùng nhập để đảm bảo hiển thị
-      if (targetContainer && targetContainer.parentNode) {
-         targetContainer.parentNode.insertBefore(btnContainer, targetContainer.nextSibling);
-      } else if (targetContainer) {
-         targetContainer.appendChild(btnContainer);
-      }
+      // Gắn nút NGAY CẠNH nhãn "Mô tả sản phẩm"
+      descLabel.appendChild(aiBtn);
     }
   }
 
