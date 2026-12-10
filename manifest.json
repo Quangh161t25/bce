@@ -37,7 +37,8 @@
     "https://api.mms.shopee.vn/*",
     "https://*.shopee.vn/*",
     "https://*.vod.shopee.com/*",
-    "http://*.vod.shopee.com/*"
+    "http://*.vod.shopee.com/*",
+    "https://seller-service.cs.shopee.vn/*"
   ],
   "externally_connectable": {
     "matches": [
@@ -78,6 +79,15 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://banhang.shopee.vn/*"
+      ],
+      "js": [
+        "extension/content/shopeepay-wallet.js"
+      ],
+      "run_at": "document_idle"
     },
     {
       "matches": [
@@ -285,6 +295,15 @@
       ],
       "js": [
         "extension/nhiem-vu/content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://seller-service.cs.shopee.vn/*"
+      ],
+      "js": [
+        "extension/content/cs-upload-multi.js"
       ],
       "run_at": "document_idle"
     },

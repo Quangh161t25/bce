@@ -47,10 +47,10 @@ function render() {
   const g = gSel.value;
   const list = rows.filter((r) => r.link && (!f || (r.status || 'Chờ đăng') === f) && (!g || String(r.gian || '').trim().toUpperCase() === g));
   $('#list').innerHTML = list.map((r) => `<tr data-row="${r.row}">
-    <td>${esc(r.time)}</td><td><b>${esc(r.gian)}</b></td><td class="link"><a href="${esc(r.link)}" target="_blank">${esc(r.link.slice(0, 70))}</a></td>
+    <td>${esc(r.time)}</td><td><b>${esc(r.gian)}</b></td><td class="link"><a href="${esc(r.link)}" target="_blank">${esc(r.link.slice(0, 70))}</a></td><td>${r.image ? `<img src="${esc(r.image)}" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:4px">` : '—'}</td>
     <td><span class="st ${stClass(r.status)}">${esc(r.status || 'Chờ đăng')}</span></td><td class="muted">${esc(r.result)}</td>
     <td><button class="btn" data-act="retry" title="Đặt lại Chờ đăng">↺</button> <button class="btn" data-act="del" title="Xoá lịch">✕</button></td></tr>`).join('')
-    || '<tr><td colspan="6" class="muted">Chưa có lịch nào.</td></tr>';
+    || '<tr><td colspan="7" class="muted">Chưa có lịch nào.</td></tr>';
 }
 async function load() {
   $('#info').textContent = 'Đang đọc sheet…';
@@ -69,7 +69,7 @@ $('#list').onclick = async (e) => {
   await send(b.dataset.act === 'del' ? { type: 'CSCH_DELETE', row } : { type: 'CSCH_SET', row, status: 'Chờ đăng', result: '' });
   load();
 };
-$('#reload').onclick = load;
+$('#reload').onclick = async () => { $('#info').textContent = 'Đang chạy kiểm tra lịch…'; await send({ type: 'CSCH_RUN_NOW' }); await load(); };
 $('#filter').onchange = render;
 $('#filterGian').onchange = render;
 

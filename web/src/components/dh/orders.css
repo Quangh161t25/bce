@@ -40,7 +40,7 @@
 .dh-page .dh-list td{padding:12px;overflow:hidden;white-space:normal}.dh-list .dh-product strong{display:-webkit-box;white-space:normal}
 .dh-list tbody tr.sel{background:#f5f5ff}
 .dh-check{width:42px;text-align:center!important}.dh-check input{width:15px;height:15px;cursor:pointer}
-.c-order{width:150px}.c-product{width:auto}.c-customer{width:150px}.c-status{width:180px}.c-shipping{width:160px}.c-date{width:96px}.c-payment{width:130px;text-align:right!important}
+.c-order{width:150px}.c-product{width:auto}.c-customer{width:150px}.c-status{width:180px}.c-shipping{width:160px}.c-date{width:96px}.c-payment{width:130px;text-align:right!important}.c-so_du{width:190px}
 .dh-act{width:78px;text-align:center!important}
 .dh-page .dh-icon{border:0;background:none;padding:6px;border-radius:6px;color:#4f46e5;display:inline-flex}.dh-page .dh-icon:hover{background:#eef2ff}
 .dh-list .dh-product{max-width:none;min-width:0}.dh-list .dh-product>div{min-width:0}.dh-list .dh-product code{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -575,3 +575,16 @@
 .dh-link-btn:hover {
   text-decoration: underline;
 }
+
+/* Tuỳ chỉnh cột bảng ĐH: căn lề, xuống dòng, cố định */
+.dh-list table.dh-fixed th.al-center,.dh-list table.dh-fixed td.al-center{text-align:center!important}
+.dh-list table.dh-fixed th.al-right,.dh-list table.dh-fixed td.al-right{text-align:right!important}
+.dh-list table.dh-fixed td.col-wrap,.dh-list table.dh-fixed td.col-wrap *{white-space:normal!important;-webkit-line-clamp:unset!important;overflow:visible!important;text-overflow:clip!important}
+.dh-list table.dh-fixed .col-fixed{position:sticky;z-index:2;background:#fff}
+.dh-list table.dh-fixed th.col-fixed{z-index:3;background:#f8fafc}
+.dh-list table.dh-fixed .dh-check{position:sticky;left:0;z-index:2;background:#fff}
+.dh-list table.dh-fixed th.dh-check{z-index:3;background:#f8fafc}
+
+.dh-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:6px 10px;font-size:12px}
+.dh-bulk select,.dh-bulk input{height:30px;border:1px solid #cbd5e1;border-radius:6px;padding:0 8px;font-size:12px;background:#fff}
+.dh-bulk small{color:#475569}

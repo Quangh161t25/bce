@@ -311,7 +311,7 @@ function CalendarPanel({
   return null;
 }
 
-export default function DateRangePicker({ from = '', to = '', onChange, label: customLabel }) {
+export default function DateRangePicker({ from = '', to = '', onChange, label: customLabel, placeholder = 'Ngày đặt' }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -443,8 +443,8 @@ export default function DateRangePicker({ from = '', to = '', onChange, label: c
       if (from === to) return fmtShort(from);
       return `${fmtShort(from) || '…'} → ${fmtShort(to) || '…'}`;
     }
-    return 'Ngày đặt';
-  }, [customLabel, activePreset, from, to]);
+    return placeholder;
+  }, [customLabel, activePreset, from, to, placeholder]);
 
   const toggleOpen = () => {
     setOpen((prev) => {

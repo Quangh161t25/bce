@@ -39,9 +39,9 @@ import { showToast } from './utils/clipboard.js';
 
 import Sidebar from './components/layout/Sidebar.jsx';
 import HeaderActions from './components/layout/HeaderActions.jsx';
-import ChoLayHangTab from './components/cho_lay_hang/ChoLayHangTab.jsx';
-import AutoChatTab from './components/autochat/AutoChatTab.jsx';
 import OrdersTab from './components/dh/OrdersTab.jsx';
+import ThuChiTab from './components/thu_chi/ThuChiTab.jsx';
+import SoDuShopeePayTab from './components/so_du_shopeepay/SoDuShopeePayTab.jsx';
 import ThiTruongTab from './components/thi_truong/ThiTruongTab.jsx';
 import {Page,Crumbs,Tabs,Card,Toolbar,FilterBar,Grow,Pager} from './components/common/PageShell.jsx';
 
@@ -79,7 +79,7 @@ export default function App() {
             const qs = new URLSearchParams(window.location.search);
             if (qs.get('tg') != null) return 'TINH_GIA'; // ?tg=z05/chảo → mở TÍNH GIÁ và tìm sẵn
             const fromUrl = qs.get('tab');
-            const allowed = ['DS_SP', 'TINH_GIA', 'SP_GIAM_GIA', 'WEB_SP', 'DH', 'CHO_LAY_HANG', 'AUTO_CHAT', 'THI_TRUONG'];
+            const allowed = ['DS_SP', 'TINH_GIA', 'SP_GIAM_GIA', 'WEB_SP', 'DH', 'THU_CHI', 'SO_DU_SHOPEEPAY', 'THI_TRUONG'];
             if (fromUrl && allowed.includes(fromUrl)) return fromUrl;
             return localStorage.getItem(STORAGE_TAB_KEY) || 'DS_SP';
         } catch (_) {
@@ -93,6 +93,7 @@ export default function App() {
 
     // Data for the current active tab
     const [allData, setAllData] = useState([]);
+    const dataCacheRef = useRef(new Map());
 
     // -------------------------------------------------------------------------
     // Shared Supporting Data (Caches)
@@ -266,10 +267,19 @@ export default function App() {
     // -------------------------------------------------------------------------
     // Load Active Tab Data
     // -------------------------------------------------------------------------
-    const loadData = useCallback(async (tabToLoad = currentTab) => {
+    const loadData = useCallback(async (tabToLoad = currentTab, force = false) => {
         // Các module đồng bộ có bộ đọc Google Sheets riêng.
-        if (['DH', 'CHO_LAY_HANG', 'AUTO_CHAT', 'THI_TRUONG'].includes(tabToLoad)) {
+        if (['DH', 'THU_CHI', 'SO_DU_SHOPEEPAY', 'THI_TRUONG'].includes(tabToLoad)) {
             setAllData([]);
+            setCurrentPage(1);
+            setSelectedIds(new Set());
+            setExpandedSubrows(new Set());
+            setIsLoading(false);
+            return;
+        }
+        const cached = dataCacheRef.current.get(tabToLoad);
+        if (!force && cached) {
+            setAllData(cached);
             setCurrentPage(1);
             setSelectedIds(new Set());
             setExpandedSubrows(new Set());
@@ -351,6 +361,7 @@ export default function App() {
             }
 
             setAllData(rowsWithIndex);
+            dataCacheRef.current.set(tabToLoad, rowsWithIndex);
             setCurrentPage(1);
             setSelectedIds(new Set());
             setExpandedSubrows(new Set());
@@ -396,6 +407,9 @@ export default function App() {
     };
 
     useEffect(() => {
+        // Các module này tự quản lý dữ liệu và nút Làm mới riêng; không đọc lại
+        // bảng chung mỗi lần người dùng chuyển tab.
+        if (['DH', 'THU_CHI', 'SO_DU_SHOPEEPAY', 'THI_TRUONG'].includes(currentTab)) return;
         loadData(currentTab);
     }, [currentTab, loadData]);
 
@@ -1525,7 +1539,7 @@ export default function App() {
     // Excel Upload Handler (Drag & Drop or File Input)
     // -------------------------------------------------------------------------
     const handleProcessFiles = async (files) => {
-        if (['DH', 'CHO_LAY_HANG', 'AUTO_CHAT', 'THI_TRUONG'].includes(currentTab)) {
+        if (['DH', 'THU_CHI', 'THI_TRUONG'].includes(currentTab)) {
             alert('Tab này đọc dữ liệu đồng bộ từ Google Sheets, không nhập từ file Excel.');
             return;
         }
@@ -1703,7 +1717,7 @@ export default function App() {
         storeFilter,
         onStoreFilterChange: setStoreFilter,
         storeOptions: storeDropdownOptions,
-        onReload: () => loadData(currentTab),
+        onReload: () => loadData(currentTab, true),
         onUploadFiles: handleProcessFiles,
         onAddNew: () => {
             setEditingRecord(null);
@@ -1736,9 +1750,7 @@ export default function App() {
 
             {/* Main Application Area */}
             <main className="main-content">
-                {currentTab === 'DH' ? (<OrdersTab />) : currentTab === 'THI_TRUONG' ? (<ThiTruongTab />) : currentTab === 'AUTO_CHAT' ? (<AutoChatTab />) : currentTab === 'CHO_LAY_HANG' ? (
-                    <ChoLayHangTab />
-                ) : (
+                {currentTab === 'DH' ? (<OrdersTab />) : currentTab === 'THU_CHI' ? (<ThuChiTab />) : currentTab === 'SO_DU_SHOPEEPAY' ? (<SoDuShopeePayTab />) : currentTab === 'THI_TRUONG' ? (<ThiTruongTab />) : (
                     <>
                 <Page>
                 <Crumbs group="Sản phẩm" title={TAB_TITLES[currentTab] || currentTab} right={isLoading ? 'Đang tải…' : `${totalRows.toLocaleString('vi-VN')} dòng`} />

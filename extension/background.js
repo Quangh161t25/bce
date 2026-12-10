@@ -33,7 +33,7 @@ const googleTokenCache = new Map();
 const GOOGLE_REQUEST_TIMEOUT_MS = 30000;
 const THU_CHI_SHEET_NAME = "THU_CHI";
 const TRACKING_LOOKUP_TIMEOUT_MS = 8000;
-const THU_CHI_HEADERS = ["id", "ngay", "thu_chi", "truong", "mdh", "mvd", "so_tien", "so_tien_loi_nhuan"];
+const THU_CHI_HEADERS = ["id", "ngay", "ma_gian", "thu_chi", "truong", "mdh", "mvd", "so_tien", "so_tien_loi_nhuan", "ghi_chu"];
 
 // Apps Script proxy for the main extension. When selected in settings,
 // Sheets requests are sent to the Web App instead of using a client JWT.
@@ -313,6 +313,16 @@ async function uploadImageToFreeImageHost(imageUrl) {
 
   if (message?.type === "SAVE_INCOME_TO_THU_CHI") {
     saveIncomeToThuChi(message.rows || []).then(sendResponse);
+    return true;
+  }
+
+  if (message?.type === "FETCH_THU_CHI") {
+    fetchThuChiRows().then(sendResponse).catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
+  if (message?.type === "SAVE_THU_CHI_ROWS") {
+    saveManualThuChiRows(message.rows || []).then(sendResponse).catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
 
@@ -3606,12 +3616,24 @@ async function ensureSheetExists(sheetName, token, spreadsheetId = GOOGLE_SHEET_
 async function ensureThuChiSheetReady(token) {
   await ensureSheetExists(THU_CHI_SHEET_NAME, token);
 
-  const headerRows = await fetchSheetValues(`${THU_CHI_SHEET_NAME}!A1:H1`, token);
+  const headerRows = await fetchSheetValues(`${THU_CHI_SHEET_NAME}!A1:J1`, token);
   const hasHeader = (headerRows[0] || []).some((header) => normalizeText(header));
 
   if (!hasHeader) {
-    await updateSheetValues(`${THU_CHI_SHEET_NAME}!A1:H1`, [THU_CHI_HEADERS], token);
+    await updateSheetValues(`${THU_CHI_SHEET_NAME}!A1:J1`, [THU_CHI_HEADERS], token);
     return [THU_CHI_HEADERS];
+  }
+
+  // Sheet cũ chỉ có 8 cột; giữ nguyên thứ tự cũ và nối thêm cột mới ở cuối
+  // để không làm lệch dữ liệu Thu Chi đã ghi trước đây.
+  const currentHeader = headerRows[0] || [];
+  const normalized = currentHeader.map((h) => normalizeHeaderText(h));
+  const missing = THU_CHI_HEADERS.filter((h) => !normalized.includes(normalizeHeaderText(h)));
+  if (missing.length) {
+    const nextHeader = [...currentHeader, ...missing];
+    const col = (n) => { let s = ''; for (n += 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+    await updateSheetValues(`${THU_CHI_SHEET_NAME}!A1:${col(nextHeader.length - 1)}1`, [nextHeader], token);
+    return [nextHeader, ...headerRows.slice(1)];
   }
 
   return headerRows;
@@ -3660,6 +3682,7 @@ function buildThuChiRows(incomeRows, trackingMap, thuChiRows) {
   const fieldValuesByKey = (incomeRow, index) => ({
     id: `TC${Date.now()}${String(index + 1).padStart(3, "0")}`,
     ngay: incomeRow.ngay,
+    ma_gian: incomeRow.ma_gian || "",
     thu_chi: "thu",
     truong: "\u0111\u01a1n h\u00e0ng",
     mdh: incomeRow.mdh,
@@ -3670,13 +3693,14 @@ function buildThuChiRows(incomeRows, trackingMap, thuChiRows) {
   if (!hasHeaders) {
     return incomeRows.map((incomeRow, index) => {
       const values = fieldValuesByKey(incomeRow, index);
-      return [values.id, values.ngay, values.thu_chi, values.truong, values.mdh, values.mvd, values.so_tien];
+    return [values.id, values.ngay, values.ma_gian, values.thu_chi, values.truong, values.mdh, values.mvd, values.so_tien];
     });
   }
 
   const aliases = {
     id: ["id"],
     ngay: ["ngay"],
+    ma_gian: ["ma_gian", "ma gian", "gian"],
     thu_chi: ["thu_chi", "thu chi"],
     truong: ["truong"],
     mdh: ["mdh", "ma don hang"],
@@ -3743,6 +3767,34 @@ async function saveIncomeToThuChi(incomeRows) {
       message: error?.message || "Loi ghi du lieu vao THU_CHI."
     };
   }
+}
+
+async function fetchThuChiRows() {
+  const token = await getGoogleAccessToken();
+  const rows = await ensureThuChiSheetReady(token);
+  return { ok: true, headers: rows[0] || THU_CHI_HEADERS, values: rows.slice(1) };
+}
+
+async function saveManualThuChiRows(rows) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error("Chưa có dòng Thu Chi để ghi.");
+  const token = await getGoogleAccessToken();
+  const current = await ensureThuChiSheetReady(token);
+  const headers = current[0] || THU_CHI_HEADERS;
+  const aliases = {
+    id: ["id"], ngay: ["ngay", "ngày"], ma_gian: ["ma_gian", "ma gian", "gian"],
+    thu_chi: ["thu_chi", "thu chi", "loai"], truong: ["truong", "trường", "nhom", "nhóm"],
+    mdh: ["mdh", "ma don hang", "mã đơn hàng"], mvd: ["mvd", "ma van don", "mã vận đơn"],
+    so_tien: ["so_tien", "so tien", "số tiền"], so_tien_loi_nhuan: ["so_tien_loi_nhuan", "loi nhuan"], ghi_chu: ["ghi_chu", "ghi chu", "ghi chú"]
+  };
+  const index = Object.fromEntries(Object.entries(aliases).map(([k, names]) => [k, findSheetColumn(headers, names)]));
+  const values = rows.map((item, i) => {
+    const row = new Array(headers.length).fill("");
+    const data = { id: item.id || `TC${Date.now()}${String(i + 1).padStart(3, "0")}`, ngay: item.ngay || new Date().toISOString().slice(0, 10), ...item };
+    Object.entries(data).forEach(([key, value]) => { if (index[key] >= 0) row[index[key]] = value ?? ""; });
+    return row;
+  });
+  await appendSheetValues(`${THU_CHI_SHEET_NAME}!A:Z`, values, token);
+  return { ok: true, count: values.length };
 }
 
 chrome.storage.local.get(["customSpreadsheetId"], (res) => {

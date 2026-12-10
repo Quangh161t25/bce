@@ -8,10 +8,11 @@
   const p2 = (n) => String(n).padStart(2, '0');
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
 
-  const AUTO_KEY = 'hh_api_auto';          // { enabled, time: 'HH:MM' }
+  const AUTO_KEY = 'hh_api_auto';          // { enabled, min, tosheet }
   const AUTO_LAST = 'hh_api_auto_last';    // kết quả lần tự cập nhật gần nhất
+  const AUTO_NEXT = 'hh_api_auto_next';    // mốc thời gian (ms) dự kiến chạy lần kế (đồng hồ đếm)
   const PAGE_LIMIT_KEY = 'hh_api_page_limit'; // Số trang lấy ở tab 1 (40 yêu cầu/trang)
-  const DEFAULT_AUTO = { enabled: true, time: '10:00' };
+  const DEFAULT_AUTO = { enabled: false, min: 15, tosheet: true };
   const CODE_KEYS = ['hh_api_code', 'tcdd-shop-code', 'maGian', 'dhHoanTextValue'];
 
   // ---------- Google Sheet ----------
@@ -263,17 +264,16 @@
     return { settings: { ...DEFAULT_AUTO, ...(store[AUTO_KEY] || {}) }, last: store[AUTO_LAST] || null, code, pages };
   }
 
-  // Đến giờ (hoặc đã quá giờ) mà hôm nay chưa chạy xong thì chạy; force = bấm tay
+  // Đặt mốc chạy lần kế (đồng hồ đếm) = bây giờ + min phút
+  async function setAutoNext(min) {
+    await chrome.storage.local.set({ [AUTO_NEXT]: Date.now() + Math.max(1, Number(min) || 15) * 60000 });
+  }
+
+  // Tự đọc lại theo chu kỳ phút; tosheet = ghi tất cả sang Google Sheet (chưa có thì thêm, có thì cập nhật). force = bấm tay
   async function autoCheck(force = false) {
     if (autoRunning) return autoRunning;
     const { settings, last, code, pages } = await autoSettings();
-    if (!force) {
-      if (!settings.enabled) return { skipped: 'off' };
-      const [h, m] = String(settings.time || '10:00').split(':').map(Number);
-      const now = new Date();
-      if (now.getHours() * 60 + now.getMinutes() < (h || 0) * 60 + (m || 0)) return { skipped: 'early' };
-      if (last?.ok && last.date === today()) return { skipped: 'done' };
-    }
+    if (!force && !settings.enabled) return { skipped: 'off' };
     autoRunning = (async () => {
       const base = { date: today(), at: Date.now() };
       try {
@@ -287,20 +287,44 @@
         }
         await chrome.storage.local.set({ [AUTO_LAST]: { ...(last || {}), running: true, at: Date.now() } });
         const read = await readLatest(tab.id, code, pages * R.PAGE_SIZE);
-        const saved = await upsert(read.rows);
-        const result = { ...base, ok: true, code, pages, shopName: read.shopName, cases: read.cases, ...saved, rows: read.rows };
+        let saved = { added: 0, updated: 0, unchanged: 0 };
+        let shopDien = null;
+        if (settings.tosheet) {
+          saved = await upsert(read.rows);
+          try { shopDien = await upsertShopDien(read.rows); }
+          catch (e) { shopDien = { error: e.message }; }
+        }
+        const result = { ...base, ok: true, code, pages, tosheet: !!settings.tosheet, shopName: read.shopName, cases: read.cases, ...saved, shopDien, rows: read.rows };
         await chrome.storage.local.set({ [AUTO_LAST]: result });
         return result;
       } catch (e) {
         const result = { ...base, ok: false, error: e.message, rows: last?.rows || [] };
         await chrome.storage.local.set({ [AUTO_LAST]: result });
         return result;
+      } finally {
+        // Đặt lại mốc đếm cho lần kế dựa trên chu kỳ hiện tại
+        await setAutoNext(settings.min);
       }
     })().finally(() => { autoRunning = null; });
     return autoRunning;
   }
 
-  chrome.alarms.create('hh-api-auto', { periodInMinutes: 15 });
+  // Đặt/huỷ lịch tự đọc theo số phút người dùng nhập
+  async function scheduleAuto() {
+    const { settings } = await autoSettings();
+    const min = Math.max(1, Number(settings.min) || 15);
+    const cur = await chrome.alarms.get('hh-api-auto');
+    if (!settings.enabled) {
+      if (cur) await chrome.alarms.clear('hh-api-auto');
+      await chrome.storage.local.remove(AUTO_NEXT);
+      return { enabled: false };
+    }
+    if (!cur || cur.periodInMinutes !== min) {
+      chrome.alarms.create('hh-api-auto', { periodInMinutes: min, delayInMinutes: min });
+      await setAutoNext(min);
+    }
+    return { enabled: true, min, next: (await chrome.storage.local.get(AUTO_NEXT))[AUTO_NEXT] || null };
+  }
   // Tự ghi theo chu kỳ (số phút người dùng nhập) cho từng đích
   async function runAuto(target) {
     const t = TARGETS[target], cfg = (await chrome.storage.local.get(t.key))[t.key];
@@ -325,11 +349,52 @@
     if (a.name === 'hh-api-auto') autoCheck();
     for (const k of Object.keys(TARGETS)) if (a.name === TARGETS[k].alarm) runAuto(k);
   });
-  Object.keys(TARGETS).forEach(schedule);
-  chrome.runtime.onStartup.addListener(() => autoCheck());
+  // Mục "Ghi sang Google Sheet" cũ đã bỏ: xoá lịch tự ghi riêng lẻ (nếu còn sót từ cài đặt cũ)
+  Object.values(TARGETS).forEach((t) => chrome.alarms.clear(t.alarm));
+  scheduleAuto();
+  chrome.runtime.onStartup.addListener(() => scheduleAuto());
+
+  // Đếm đơn hoàn theo NGÀY TRẢ HÀNG (ngày "Đã giao hàng ngày ..."), trong [beginTime, endTime] (unix giây)
+  async function dashReturnCount(beginTime, endTime) {
+    const tab = await sellerTab();
+    if (!tab) throw new Error('Chưa mở Kênh Người Bán Shopee (banhang.shopee.vn)');
+    const seen = new Set();
+    const cases = [];
+    let sample = null;
+    for (let page = 1; page <= R.MAX_PAGES; page++) {
+      let data;
+      for (let attempt = 0; ; attempt++) {
+        try { data = await shopee(tab.id, R.LIST_PATH, { ...R.LIST_BODY, page_number: page }); break; }
+        catch (e) { if (attempt >= 3) throw e; await sleep(1500 * (attempt + 1)); }
+      }
+      const list = data?.exceptional_case_list || [];
+      for (const c of list) {
+        const id = R.caseId(c);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (!sample && c.entity_type === 2 && c.forward_logistics_info) {
+          try { sample = JSON.stringify(c.forward_logistics_info).slice(0, 1200); } catch (e) {}
+        }
+        cases.push({ type: c.entity_type, ts: R.returnDeliveredTs(c) });
+      }
+      if (list.length < R.PAGE_SIZE || data?.pagination_info?.has_more === false) break;
+      await sleep(200);
+    }
+    const inR = (t) => t && (!beginTime || t >= beginTime) && (!endTime || t <= endTime);
+    const hit = cases.filter((c) => inR(c.ts)); // đơn có Ngày trả hàng trong khoảng lọc
+    return {
+      returns: hit.length,                                  // tổng đơn hoàn (có ngày trả hàng trong khoảng)
+      trahang: hit.filter((c) => c.type === 2).length,      // Trả hàng/Hoàn tiền
+      giaohong: hit.filter((c) => c.type === 3).length,     // Giao không thành công
+      returnsAll: cases.filter((c) => c.type === 2 || c.type === 3).length,
+      scanned: cases.length,
+      sample
+    };
+  }
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     const handle = (p) => { p.then((r) => reply({ ok: true, ...r })).catch((e) => reply({ ok: false, error: e.message })); return true; };
+    if (msg?.type === 'DASH_RETURN_COUNT') return handle(dashReturnCount(msg.beginTime || null, msg.endTime || null));
     if (msg?.type === 'HH_API_READ') return handle(read());
     if (msg?.type === 'HH_API_UPSERT') return handle(upsert(msg.rows || []));
     if (msg?.type === 'HH_API_SHOP_DIEN') return handle(upsertShopDien(msg.rows || []));
@@ -345,7 +410,8 @@
       const read = await readLatest(tab.id, code, count);
       return { cases: read.cases, ...(await upsert(read.rows)) };
     })());
-    if (msg?.type === 'HH_API_AUTO_CHECK') return handle(autoCheck(false).then((r) => ({ result: r })));
+    if (msg?.type === 'HH_API_AUTO_CHECK') return handle(scheduleAuto().then((r) => ({ schedule: r })));
+    if (msg?.type === 'HH_API_AUTO_SCHEDULE') return handle(scheduleAuto().then((r) => ({ schedule: r })));
     if (msg?.type === 'HH_API_AUTO_RUN') return handle(autoCheck(true).then((r) => ({ result: r })));
     return false;
   });

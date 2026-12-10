@@ -50,30 +50,22 @@
         </label>
         <label><input type="checkbox" id="autoIncome" checked> Lấy luôn doanh thu</label>
         <button id="btnLoad" class="btn primary" title="Đơn đã tải được lưu trên máy; chỉ tải thêm các đơn mới chưa lưu (tối đa theo số đơn chọn)">Tải đơn hàng</button>
-        <button id="btnToSheet" class="btn" title="Ghi các đơn đã tải ở đây vào sheet DH (tab Đơn trên Sheet): đơn đã có thì đồng bộ theo khóa, chưa có thì thêm">⬆ Tải vào Sheet</button>
-        <input id="toSheetCount" type="number" min="1" value="50" style="width:70px" title="Số đơn gần nhất sẽ tải vào Sheet"> đơn gần nhất
-        <label title="Khi trang này đang mở: tự tải các đơn gần nhất vào Sheet theo chu kỳ"><input type="checkbox" id="toSheetAuto"> Tự tải mỗi
-          <input id="toSheetMin" type="number" min="1" value="30" style="width:60px"> phút
+        <label title="Tự động lấy thêm đơn mới từ Shopee theo chu kỳ"><input type="checkbox" id="autoFetchOn"> Tự động lấy mỗi
+          <input id="autoFetchMin" type="number" min="1" value="30" style="width:55px"> phút
         </label>
+        <span id="nextFetchInfo" class="muted small" title="Thời gian còn lại đến lần tự động lấy đơn tiếp theo"></span>
+        <label title="Sau khi lấy xong, tự thêm đơn chưa có vào Sheet DH và cập nhật đơn có dữ liệu thay đổi"><input type="checkbox" id="autoPushToSheet"> Lấy xong tự gửi Google Sheet</label>
+        <button id="btnToSheet" class="btn" title="Gửi các đơn đã tải vào Sheet DH: chưa có thì thêm, khác dữ liệu thì cập nhật">⬆ Gửi vào Sheet</button>
         <button id="btnStop" class="btn danger hidden">Dừng</button>
         <button id="btnClearSaved" class="btn small danger" title="Xoá tất cả đơn đã lưu trong bộ nhớ máy">🗑 Xoá đơn đã lưu (<span id="savedCount">0</span>)</button>
         <span id="progress" class="muted"></span>
+        <button id="btnViewLoadLog" type="button" class="btn small">🕘 Log tải</button>
         <button id="btnToggleSyncCard" type="button" class="btn small" style="margin-left:auto;font-size:11.5px;color:#64748b;padding:2px 8px;cursor:pointer;" title="Thu gọn / Mở rộng cấu hình tải đơn">▲ Thu gọn</button>
       </div>
-      <div class="toolbar">
-        <label title="Khi trang này đang mở: tự thêm đơn mới trong 2 ngày gần nhất và load lại trạng thái các đơn chưa hoàn tất">
-          <input type="checkbox" id="autoSyncOn"> Tự động cập nhật mỗi
-          <select id="autoSyncMin">
-            <option value="5">5 phút</option>
-            <option value="10" selected>10 phút</option>
-            <option value="15">15 phút</option>
-            <option value="30">30 phút</option>
-            <option value="60">60 phút</option>
-          </select>
-        </label>
-        <button id="btnSyncNow" class="btn small">🔄 Đồng bộ ngay</button>
-        <span id="autoSyncInfo" class="muted small"></span>
+      <div class="toolbar" style="margin-top:6px;padding-top:5px;border-top:1px dashed var(--border);">
+        <span class="muted small">Luồng tự động: lấy đúng số đơn ở trên → lưu máy → (nếu đã tích) thêm mới/cập nhật đơn khác nhau vào Sheet DH.</span>
       </div>
+      <pre id="loadLog" class="muted small hidden" style="margin:6px 0 0;padding:7px;background:#f8fafc;border:1px solid var(--border);border-radius:5px;max-height:130px;overflow:auto;white-space:pre-wrap;"></pre>
     </div>
     <div id="summary" class="stats hidden"></div>
 
@@ -94,6 +86,7 @@
       </div>
       <div id="statusTabs" class="status-tabs"></div>
       <div id="statusSub" class="status-sub hidden"></div>
+      <div id="pager-top" class="pager pager-top"></div>
       <div class="toolbar">
         <label><input type="checkbox" id="withBuyer" checked> Kèm thông tin người mua khi xuất</label>
         <button id="btnDetailAll" class="btn small">🔍 Tải chi tiết &amp; doanh thu các đơn đang lọc</button>
@@ -127,6 +120,7 @@
               <th data-col="col_income_shipping_fee_paid_by_buyer" class="income-h">Phí VC người mua trả</th>
               <th data-col="col_income_actual_shipping_fee" class="income-h">Phí VC ước tính</th>
               <th data-col="col_income_shipping_rebate_from_shopee" class="income-h">Shopee trợ giá VC</th>
+              <th data-col="col_income_total_est_shipping_fee" class="income-h">Tổng phí VC ước tính</th>
               <th data-col="col_income_commission_fee" class="income-h">Phí cố định</th>
               <th data-col="col_income_service_fee" class="income-h">Phí dịch vụ</th>
               <th data-col="col_income_transaction_fee" class="income-h">Phí xử lý GD</th>

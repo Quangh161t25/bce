@@ -5,9 +5,7 @@ import {
     Tags,
     Globe,
     ShoppingBag,
-    Archive,
-    Truck,
-    MessageCircle,
+    WalletCards,
     TrendingUp,
     PanelLeftClose,
     PanelLeftOpen
@@ -19,8 +17,8 @@ export const TABS = [
     { id: 'SP_GIAM_GIA', label: 'SP GIẢM GIÁ', icon: Tags },
     { id: 'WEB_SP', label: 'WEB SP', icon: Globe },
     { id: 'DH', label: 'ĐH', icon: ShoppingBag },
-    { id: 'CHO_LAY_HANG', label: 'CHỜ LẤY HÀNG', icon: Truck },
-    { id: 'AUTO_CHAT', label: 'AUTO CHAT', icon: MessageCircle },
+    { id: 'THU_CHI', label: 'THU CHI', icon: WalletCards },
+    { id: 'SO_DU_SHOPEEPAY', label: 'SỐ DƯ SHOPEEPAY', icon: WalletCards },
     { id: 'THI_TRUONG', label: 'THỊ TRƯỜNG', icon: TrendingUp }
 ];
 

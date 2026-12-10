@@ -6338,7 +6338,7 @@ saveToSheetTestButton.addEventListener("click", async () => {
 
 const GRP2_TAB_IDS = new Set([
   "tab-shop-spy", "tab-video-studio", "tab-seller-auto", "tab-chat-ai", "tab-hang-hoan", "tab-clone-manual", "tab-api-images", "tab-doanh-thu", "tab-tools",
-  "tab-images", "tab-print", "tab-km", "tab-nhieu-don-hang", "tab-roas-that"
+  "tab-images", "tab-print", "tab-km", "tab-nhieu-don-hang", "tab-roas-that", "tab-dashboard", "tab-so-du"
 ]);
 
 const GRP3_TAB_IDS = new Set(["tab-zalo-bb", "tab-zalo-tn"]);
@@ -6422,6 +6422,202 @@ document.querySelectorAll(".tab-btn").forEach((tabButton) => {
     }
   });
 });
+
+// Số dư ShopeePay: chọn khoảng ngày -> gọi API get_wallet_transactions lấy HẾT các trang (cursor) -> ghi Google Sheet + log.
+(() => {
+  const btn = document.getElementById('wallet-run');
+  if (!btn) return;
+  const status = document.getElementById('wallet-status');
+  const body = document.querySelector('#wallet-table tbody');
+  const fromInp = document.getElementById('wallet-from');
+  const toInp = document.getElementById('wallet-to');
+  const presetSel = document.getElementById('wallet-date-preset');
+  const customBox = document.getElementById('wallet-custom-date');
+  const toSheetChk = document.getElementById('wallet-tosheet');
+  const countEl = document.getElementById('wallet-count');
+  const pagesEl = document.getElementById('wallet-pages');
+  const addedEl = document.getElementById('wallet-added');
+  const logEl = document.getElementById('wallet-log');
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const SHEET = 'SO_DU_SHOPEEPAY';
+  // Cột H = Mã GD (transaction_id) để chống trùng chính xác
+  const HEADER = ['Ngày','Thời gian','Loại giao dịch / Mô tả','Order ID','Dòng tiền','Số tiền','Trạng thái','Thời điểm đọc','Mã GD'];
+  let running = false;
+
+  // Nhãn loại giao dịch (gần đúng; có thể bổ sung thêm khi cần)
+  const TYPE_LABEL = {
+    101: 'Doanh thu từ đơn hàng', 102: 'Doanh thu từ đơn hàng',
+    201: 'Rút tiền', 203: 'Rút tiền',
+    301: 'Cấn trừ số dư TK Shopee', 302: 'Cấn trừ số dư TK Shopee', 303: 'Cấn trừ số dư TK Shopee',
+    401: 'Hoàn tiền', 402: 'Hoàn tiền',
+    501: 'Nạp tiền quảng cáo', 502: 'Nạp tiền quảng cáo', 503: 'Quảng cáo', 504: 'Quảng cáo', 505: 'Quảng cáo',
+  };
+  const STATUS_LABEL = { 1: 'Đang xử lý', 2: 'Đang xử lý', 3: 'Hoàn thành', 4: 'Đã huỷ', 5: 'Thất bại' };
+
+  function log(msg, color) {
+    if (!logEl) return;
+    logEl.style.display = 'block';
+    const line = document.createElement('div');
+    line.innerHTML = `<span style="color:#64748b">[${new Date().toLocaleTimeString('vi-VN')}]</span> <span style="color:${color || '#cbd5e1'}">${esc(msg)}</span>`;
+    logEl.prepend(line);
+    while (logEl.childElementCount > 100) logEl.lastElementChild.remove();
+  }
+
+  // ----- Lọc ngày theo preset giống module Đơn hàng -----
+  const fmtDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // Trả về { from, to } (chuỗi yyyy-mm-dd) theo preset đang chọn; 'custom' lấy từ 2 ô ngày
+  function resolveRange() {
+    const preset = presetSel ? presetSel.value : 'custom';
+    const now = new Date();
+    const today = fmtDate(now);
+    if (preset === 'custom') return { from: fromInp.value, to: toInp.value };
+    if (preset === 'today') return { from: today, to: today };
+    if (preset === 'yesterday') { const y = new Date(now.getTime() - 86400000); return { from: fmtDate(y), to: fmtDate(y) }; }
+    if (preset === '7days') return { from: fmtDate(new Date(now.getTime() - 6 * 86400000)), to: today };
+    if (preset === '30days') return { from: fmtDate(new Date(now.getTime() - 29 * 86400000)), to: today };
+    return { from: fromInp.value, to: toInp.value };
+  }
+  // Đồng bộ UI preset: hiện ô tùy chọn khi 'custom', và điền sẵn 2 ô ngày cho dễ xem
+  function syncPresetUI() {
+    const custom = presetSel && presetSel.value === 'custom';
+    if (customBox) customBox.style.display = custom ? 'flex' : 'none';
+    if (!custom) { const r = resolveRange(); if (fromInp) fromInp.value = r.from; if (toInp) toInp.value = r.to; }
+  }
+  if (presetSel) presetSel.addEventListener('change', syncPresetUI);
+  // Khởi tạo: điền sẵn 2 ô ngày nếu trống, rồi áp preset mặc định (7 ngày)
+  (function initDates() {
+    const now = new Date();
+    if (fromInp && !fromInp.value) fromInp.value = fmtDate(new Date(now.getTime() - 6 * 86400000));
+    if (toInp && !toInp.value) toInp.value = fmtDate(now);
+    syncPresetUI();
+  })();
+
+  async function findShopeeTab() {
+    const [act] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (act?.url?.includes('banhang.shopee.vn')) return act;
+    const all = await chrome.tabs.query({ url: 'https://banhang.shopee.vn/*' });
+    return all[0] || null;
+  }
+
+  // ----- Map 1 giao dịch API -> dòng hiển thị + mã GD -----
+  function mapTxn(t) {
+    const amount = Number(t.amount) || 0;
+    const created = new Date((Number(t.create_time) || 0) * 1000);
+    const ngay = created.toLocaleDateString('vi-VN');
+    const thoigian = created.toLocaleTimeString('vi-VN');
+    const label = TYPE_LABEL[t.transaction_type] || ('Giao dịch (mã ' + t.transaction_type + ')');
+    const parts = [label];
+    if (t.order_sn) parts.push('#' + t.order_sn);
+    if (t.user_name) parts.push(t.user_name);
+    if (t.product_name) parts.push('| ' + t.product_name);
+    else if (t.comment) parts.push('| ' + t.comment);
+    else if (t.reason) parts.push('| ' + t.reason);
+    const desc = parts.join(' ');
+    const orderId = t.order_sn || '';
+    const dong = amount > 0 ? 'Tiền vào' : (amount < 0 ? 'Tiền ra' : '—');
+    const sotien = amount.toLocaleString('vi-VN');
+    const trangthai = STATUS_LABEL[t.status] || ('Trạng thái ' + t.status);
+    const txnId = String(t.transaction_id || t.request_id || '');
+    return { ngay, thoigian, desc, orderId, dong, sotien, trangthai, txnId };
+  }
+
+  // ----- Google Sheet -----
+  const sid = () => (typeof GOOGLE_SHEET_CONFIG !== 'undefined' ? GOOGLE_SHEET_CONFIG.spreadsheetId : '');
+  async function soDuToken() {
+    if (typeof getGoogleAccessToken !== 'function') throw new Error('Thiếu kết nối Google.');
+    const t = await getGoogleAccessToken('https://www.googleapis.com/auth/spreadsheets');
+    if (!t) throw new Error('Không lấy được Google token.');
+    return t;
+  }
+  async function ensureSheet(token) {
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid()}?fields=sheets.properties.title`, { headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error?.message || 'Không đọc được danh sách sheet.');
+    if (!(j.sheets || []).some(s => s.properties?.title === SHEET)) {
+      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid()}:batchUpdate`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: SHEET } } }] }) });
+    }
+    const headRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid()}/values/${encodeURIComponent(SHEET + '!A1:I1')}?valueInputOption=RAW`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ values: [HEADER] }) });
+    if (!headRes.ok) { const e = await headRes.json().catch(() => ({})); throw new Error(e.error?.message || 'Không ghi được tiêu đề tab Số dư ShopeePay.'); }
+  }
+  async function existingTxnIds(token) {
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid()}/values/${encodeURIComponent(SHEET + '!A:H')}`, { headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({}));
+    // Mã GD ở cột H (index 7)
+    return new Set((j.values || []).slice(1).map(row => String(row[7] || '').trim()).filter(Boolean));
+  }
+  async function saveToSheet(mapped) {
+    if (!sid()) { log('Chưa cấu hình Google Sheet ID — bỏ qua ghi Sheet.', '#f59e0b'); return 0; }
+    const token = await soDuToken();
+    await ensureSheet(token);
+    const have = new Set();
+    const now = new Date().toLocaleString('vi-VN');
+    const toAdd = [];
+    for (const m of mapped) {
+      if (m.txnId && have.has(m.txnId)) continue;
+      if (m.txnId) have.add(m.txnId);
+      toAdd.push([m.ngay, m.thoigian, m.desc, m.orderId, m.dong, m.sotien, m.trangthai, now, m.txnId]);
+    }
+    if (toAdd.length) {
+      // Ghi vào vùng cố định A:H, không dùng append để Google Sheets tự đoán vùng bảng
+      const clearRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid()}/values/${encodeURIComponent(SHEET + '!A2:O10000')}:clear`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' });
+      if (!clearRes.ok) { const e = await clearRes.json().catch(() => ({})); throw new Error(e.error?.message || 'Không dọn được dữ liệu lệch cột cũ.'); }
+      const endRow = toAdd.length + 1;
+      const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid()}/values/${encodeURIComponent(SHEET + '!A2:I' + endRow)}?valueInputOption=RAW`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ values: toAdd }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error?.message || `Ghi Sheet thất bại (HTTP ${res.status}).`);
+      if (!data.updatedRows) throw new Error('Google Sheets không xác nhận đã ghi dòng dữ liệu.');
+    }
+    return toAdd.length;
+  }
+
+  // ----- Chạy theo khoảng ngày -----
+  function dayStartUnix(v) { const [y, m, d] = String(v).split('-').map(Number); return Math.floor(new Date(y, m - 1, d, 0, 0, 0).getTime() / 1000); }
+  function dayEndUnix(v) { const [y, m, d] = String(v).split('-').map(Number); return Math.floor(new Date(y, m - 1, d, 23, 59, 59).getTime() / 1000); }
+
+  async function run() {
+    if (running) return;
+    const range = resolveRange();
+    if (!range.from || !range.to) { status.textContent = 'Hãy chọn khoảng ngày.'; return; }
+    const begin = dayStartUnix(range.from), end = dayEndUnix(range.to);
+    if (begin > end) { status.textContent = 'Từ ngày phải nhỏ hơn hoặc bằng Đến ngày.'; return; }
+    running = true; btn.disabled = true;
+    try {
+      status.textContent = 'Đang lấy giao dịch qua API…';
+      log(`Chạy ${range.from} → ${range.to}…`, '#60a5fa');
+      const target = await findShopeeTab();
+      if (!target) throw new Error('Hãy mở sẵn 1 tab banhang.shopee.vn (đã đăng nhập).');
+      let res;
+      try {
+        res = await chrome.tabs.sendMessage(target.id, { type: 'FETCH_WALLET_TRANSACTIONS', begin, end });
+      } catch (e) {
+        throw new Error('Không gọi được content script. Tải lại trang banhang.shopee.vn rồi thử lại.');
+      }
+      if (!res?.ok) throw new Error(res?.error || 'Lấy giao dịch thất bại.');
+      const txns = res.txns || [];
+      const mapped = txns.map(mapTxn);
+      countEl.textContent = mapped.length;
+      pagesEl.textContent = res.pages || 0;
+      body.innerHTML = mapped.length
+        ? mapped.map(m => `<tr>${[m.ngay, m.desc, m.orderId, m.dong, m.sotien, m.trangthai].map(v => `<td>${esc(v || '—')}</td>`).join('')}</tr>`).join('')
+        : '<tr><td colspan="6" class="muted">Không có giao dịch trong khoảng ngày này.</td></tr>';
+      let addMsg = '';
+      if (toSheetChk.checked && mapped.length) {
+        const n = await saveToSheet(mapped);
+        addedEl.textContent = n;
+        addMsg = ` · +${n} dòng mới vào Sheet`;
+      }
+      status.textContent = `Xong: ${mapped.length} giao dịch · ${res.pages || 0} trang · ${new Date().toLocaleString('vi-VN')}`;
+      log(`Lấy ${mapped.length} giao dịch (${res.pages || 0} trang)${addMsg}`, '#4ade80');
+    } catch (e) {
+      status.textContent = e.message || String(e);
+      log('Lỗi: ' + (e.message || e), '#f87171');
+    } finally {
+      running = false; btn.disabled = false;
+    }
+  }
+
+  btn.onclick = run;
+})();
 // Trang khác (vd Shop Spy → Sao chép) yêu cầu mở 1 tab: ghi qlsp_open_tab = { tab, at } vào storage
 function openRequestedTab(req) {
   if (req && req.tab && Date.now() - (req.at || 0) < 60000 && document.getElementById(req.tab)) {

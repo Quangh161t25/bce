@@ -8,6 +8,7 @@ const COLS = [
   ['ten_sp', 'Sản phẩm'], ['phan_loai', 'Phân loại'], ['sku_san_pham', 'SKU sản phẩm'], ['sku', 'SKU phân loại'],
   ['slg', 'SL'], ['don_gia', 'Đơn giá'], ['gia_sp', 'Giá SP'], ['thanh_tien_sp', 'Thành tiền SP'], ['tong_tien', 'Tổng đơn'],
   ['vc_nguoi_mua', 'Phí VC người mua trả'], ['phi_vc', 'Phí VC ước tính'], ['vc_tro_gia', 'Shopee trợ giá VC'],
+  ['tong_phi_vc', 'Tổng phí VC ước tính'],
   ['phi_co_dinh', 'Phí cố định'], ['phi_dich_vu', 'Phí dịch vụ'], ['phi_giao_dich', 'Phí xử lý GD'],
   ['thue_gtgt', 'Thuế GTGT'], ['thue_tncn', 'Thuế TNCN'], ['doanh_thu', 'Doanh thu ước tính'],
   ['tong_thanh_tien_sp', 'Tổng thành tiền SP'], ['loi_nhuan', 'Lợi nhuận'], ['thanh_toan', 'Thanh toán'],
@@ -19,7 +20,7 @@ const TIME = new Set(['ngay_gio', 'han_giao', 'ngay_hoan_thanh']);
 // Cột chỉ dùng cho thống kê / load lại, không hiện trong bảng
 const EXTRA = ['nguoi_mua_id', 'order_id', 'shop_id'];
 const RELOAD_MAX = 200; // tối đa số đơn đọc lại từ Shopee mỗi lần bấm
-const MONEY = new Set(['don_gia', 'gia_sp', 'thanh_tien_sp', 'tong_tien', 'vc_nguoi_mua', 'phi_vc', 'vc_tro_gia', 'phi_co_dinh', 'phi_dich_vu', 'phi_giao_dich',
+const MONEY = new Set(['don_gia', 'gia_sp', 'thanh_tien_sp', 'tong_tien', 'vc_nguoi_mua', 'phi_vc', 'vc_tro_gia', 'tong_phi_vc', 'phi_co_dinh', 'phi_dich_vu', 'phi_giao_dich',
   'thue_gtgt', 'thue_tncn', 'doanh_thu', 'tong_thanh_tien_sp', 'loi_nhuan', 'thanh_tien', 'phu_phi', 'thue']);
 const PAGE = 100;
 const DEFAULT_COLS = COLS.map(([id, label]) => ({

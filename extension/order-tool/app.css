@@ -228,6 +228,7 @@ table.grid th.sticky { z-index: 3; background: #fafafa; }
 #dhSheetTable th { position: sticky; top: 0; background: #fafafa; white-space: nowrap; }
 #dhSheetTable td.money { text-align: right; }
 .pager { display: flex; gap: 8px; justify-content: center; align-items: center; margin-top: 10px; }
+.pager-top { margin: 6px 0 2px; min-height: 28px; justify-content: flex-start; }
 
 /* Ô thống kê chỉ hiện ở tab "Đơn trên Sheet" */
 #summary { display: none !important; }

@@ -43,6 +43,12 @@ export const CONFIG = {
             displayHeaders: ['gian', 'ngay', 'mdh', 'mvd', 'mvd_huy', 'mdh_huy', 'tong_tien', 'ma_giam_gia', 'phi_vc', 'phu_phi', 'thue', 'doanh_thu', 'phi_khac', 'tien_sp', 'loi_nhuan', 'tinh_trang', 'trang_thai', 'ten_khach', 'ng_nhan', 'dia_chi', 'link_don'],
             priceCols: [5, 6, 7, 8, 9, 10, 11, 12, 13, 19, 20]
         }
+        , 'SO_DU_SHOPEEPAY': {
+            range: 'SO_DU_SHOPEEPAY!A2:I',
+            headers: ['ngay', 'thoi_gian', 'mo_ta', 'order_id', 'dong_tien', 'so_tien', 'trang_thai', 'thoi_diem_doc', 'ma_gd'],
+            displayHeaders: ['Ngày', 'Thời gian', 'Loại giao dịch / Mô tả', 'Order ID', 'Dòng tiền', 'Số tiền', 'Trạng thái'],
+            priceCols: [5]
+        }
     }
 };
 
@@ -53,6 +59,7 @@ export const TAB_TITLES = {
     'SP_GIAM_GIA': 'SP GIẢM GIÁ',
     'WEB_SP': 'WEB SP',
     'DH': 'ĐH',
+    'SO_DU_SHOPEEPAY': 'SỐ DƯ SHOPEEPAY',
     'CHO_LAY_HANG': 'CHỜ LẤY HÀNG',
     'AUTO_CHAT': 'AUTO CHAT',
     'THI_TRUONG': 'THỊ TRƯỜNG'

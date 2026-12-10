@@ -48,7 +48,7 @@
     }
     // Đang ở tab "Chờ lấy hàng" (type=toship) mà thẻ không ghi trạng thái → coi là Chờ lấy hàng
     if(!st&&/[?&]type=toship\b/.test(location.search))st='Chờ lấy hàng';
-    if(st){const chip=document.createElement('span');chip.className='qlsp-finance-status';chip.textContent=st.match(STATUS_RE)[0];panel.prepend(chip);}
+    if(st){const chip=document.createElement('span');chip.className='qlsp-finance-status';chip.textContent=st.match(STATUS_RE)[0];const body=panel.querySelector('.qlsp-finance-body');if(body)body.prepend(chip);else panel.prepend(chip);}
     // Đơn "Chờ lấy hàng": nút Xác nhận lấy hàng / Chạy đơn (xác nhận nếu cần + in + nạp Wameli) – dùng Auto In
     if(st&&/^Chờ lấy hàng/.test(st)&&panel.dataset.orderSn)addRunButtons(panel);
     if(keepBadge)panel.append(keepBadge);
@@ -177,7 +177,7 @@
     const body=document.createElement('div');body.className='qlsp-finance-body';
     const applyCollapse=()=>{const closed=collapsed.get(panel.dataset.orderId)||false;body.hidden=closed;toggle.textContent=closed?'Mở rộng':'Thu gọn';toggle.setAttribute('aria-expanded',String(!closed));};
     toggle.onclick=e=>{e.preventDefault();e.stopPropagation();collapsed.set(panel.dataset.orderId,!body.hidden);applyCollapse();};applyCollapse();
-    actions.append(toggle,refresh);title.append(heading,actions);panel.append(title,body);updateWmlBadge(panel);
+    actions.append(toggle,refresh);body.append(badge);title.append(heading,actions);panel.append(title,body);updateWmlBadge(panel);
     if(data?.error){const note=document.createElement('div');note.className='qlsp-finance-note';note.textContent=data.error;body.append(note);return;}
     const rows=[['Tổng tiền sản phẩm',data?.merchandise],['Doanh thu ước tính',data?.revenue],[`Tổng vốn (${data?.quantity||0} SP)`,data?.capital],['Lợi nhuận',data?.profit]];
     const grid=document.createElement('div');grid.className='qlsp-finance-grid';
@@ -186,7 +186,7 @@
       const notes=[];if(data.incomeError)notes.push(data.incomeError);if(data.costError)notes.push('Không đọc được giá vốn: '+data.costError);
       else if(data.missing?.length)notes.push('Thiếu giá vốn: '+data.missing.join(', '));
       if(!data.items?.length)notes.push('Chưa đọc được các dòng sản phẩm từ API');
-      const note=document.createElement('div');note.className='qlsp-finance-note';note.textContent=notes.length?notes.join(' · '):(data.fromSheet?'Đọc từ sheet NHAP_TAI_CHINH_DH · bấm ↻ để đọc lại Shopee':'Ước tính · Vốn theo gia_ban / DS_SP · Cập nhật '+new Date(data.at).toLocaleTimeString('vi-VN')+' · đã lưu sheet nháp');body.append(note);panel.title=note.textContent;
+      if(notes.length){const note=document.createElement('div');note.className='qlsp-finance-note';note.textContent=notes.join(' · ');body.append(note);panel.title=note.textContent;}
       if(data.items?.length){
         const skuRow=document.createElement('div');skuRow.className='qlsp-finance-sku';
         const sn=panel.dataset.orderSn;
@@ -220,7 +220,7 @@
         });
         if(skuRow.childElementCount){body.append(skuRow);panel.parentElement?.setAttribute('data-qlsp-fin-sku','1');}
       }
-      if(data.items?.length){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Chi tiết giá vốn';details.append(summary);data.items.forEach(it=>{const line=document.createElement('div');line.textContent=`${it.sku||it.name||'Chưa có SKU'} × ${it.qty}: ${money(it.cost)}`;details.append(line);});body.append(details);}
+      if(data.items?.length){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Chi tiết giá vốn';details.open=false;details.append(summary);data.items.forEach(it=>{const line=document.createElement('div');line.className='qlsp-cost-line';line.textContent=`${it.sku||it.name||'Chưa có SKU'} × ${it.qty}: ${money(it.cost)}`;details.append(line);});const skuRow=body.querySelector('.qlsp-finance-sku');if(skuRow)body.insertBefore(details,skuRow);else body.append(details);}
     }
   }
   function enqueue(panel,force=false){
@@ -278,6 +278,34 @@
 (()=>{const s=document.createElement('style');s.textContent='.qlsp-sku-lbl{color:#64748b;font-size:11px;margin-left:6px}.qlsp-sku-input{border:1px solid #fca5a5;border-radius:3px;padding:0 4px;font:600 12px/18px Arial,sans-serif;color:#dc2626;background:#fff}.qlsp-sku-input:focus{outline:2px solid #fb923c;border-color:#fb923c}.qlsp-sku-input.qlsp-sku-edited{background:#fef9c3;border-color:#eab308;color:#a16207}';document.head.append(s);})();
 (()=>{const s=document.createElement('style');s.textContent='.qlsp-finance-title button.qlsp-run.qlsp-hcm{background:#2563eb!important;border-color:#1d4ed8!important}#qlsp-bulk{position:fixed;right:22px;bottom:300px;z-index:9999;display:flex;flex-direction:column;gap:8px}#qlsp-bulk button{width:56px;height:56px;border-radius:50%;border:none;color:#fff;font:700 10px/1.15 Arial,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25)}#qlsp-bulk button[data-k=confirm]{background:#16a34a}#qlsp-bulk button[data-k=run]{background:#ea580c}';document.head.append(s);})();
 (()=>{const s=document.createElement('style');s.textContent='.qlsp-finance-title button.qlsp-run{background:#16a34a;border-color:#15803d;color:#fff;font-weight:600}.qlsp-finance-title button.qlsp-run:disabled{opacity:.6;cursor:default}';document.head.append(s);})();
+// Bố cục chi tiết: trạng thái / tiền / SKU / nguồn Sheet là các dòng riêng; nội dung dài được phép xuống dòng.
+(()=>{const s=document.createElement('style');s.textContent=`
+.qlsp-order-finance{display:block!important;box-sizing:border-box;overflow:hidden}
+.qlsp-order-finance .qlsp-finance-status{display:block!important;width:max-content;max-width:100%;margin:0 0 4px!important;white-space:normal!important;overflow-wrap:anywhere}
+.qlsp-order-finance .qlsp-finance-title{display:flex!important;align-items:center;justify-content:space-between;margin-bottom:5px!important}
+.qlsp-order-finance .qlsp-finance-body{display:flex!important;flex-wrap:wrap!important;align-items:center;column-gap:12px;row-gap:3px}
+.qlsp-order-finance .qlsp-finance-body>.qlsp-finance-status{flex:0 0 auto}
+.qlsp-order-finance .qlsp-finance-body>.qlsp-finance-wml{display:inline-block!important;flex:0 0 auto}
+.qlsp-order-finance .qlsp-finance-body>.qlsp-finance-grid{flex:1 1 600px;min-width:0}
+.qlsp-order-finance .qlsp-finance-grid{display:flex!important;flex-wrap:wrap!important;align-items:baseline;gap:2px 16px!important;width:100%;margin-bottom:4px}
+.qlsp-order-finance .qlsp-finance-grid>div{display:inline-flex!important;align-items:baseline;gap:4px;max-width:100%}
+.qlsp-order-finance .qlsp-finance-grid span,.qlsp-order-finance .qlsp-finance-grid strong{white-space:normal!important;overflow-wrap:anywhere}
+.qlsp-order-finance .qlsp-finance-sku{display:block!important;flex-basis:100%;width:100%;margin:3px 0!important}
+.qlsp-order-finance .qlsp-finance-sku-item{display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:4px;max-width:100%;min-width:0;white-space:normal!important;overflow-wrap:anywhere}
+.qlsp-order-finance .qlsp-finance-sku-item label,.qlsp-order-finance .qlsp-finance-sku-item b{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.qlsp-order-finance .qlsp-finance-sku-item .qlsp-sku-lbl{flex:0 0 auto;white-space:nowrap}
+.qlsp-order-finance .qlsp-finance-sku-item b{white-space:normal!important;overflow-wrap:anywhere;word-break:break-word}
+.qlsp-order-finance .qlsp-sku-input{max-width:520px;min-width:120px;flex:0 1 auto;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
+.qlsp-order-finance .qlsp-finance-note{display:block!important;flex-basis:100%;width:100%;margin:4px 0!important;white-space:normal!important;overflow-wrap:anywhere;word-break:break-word}
+.qlsp-order-finance details{display:block!important;flex-basis:100%;width:100%;margin-top:5px!important;overflow-wrap:anywhere}
+.qlsp-order-finance details[open] .qlsp-cost-line{display:inline-block!important;vertical-align:top;max-width:100%;margin:3px 14px 0 0;overflow-wrap:anywhere;word-break:break-word}
+.qlsp-order-finance .qlsp-finance-body>details{display:inline-flex!important;flex:0 1 auto!important;flex-wrap:wrap;align-items:center;width:auto!important;max-width:100%;margin:0!important}
+.qlsp-order-finance .qlsp-finance-body>details>summary{display:inline-block;white-space:nowrap;margin-right:8px}
+.qlsp-order-finance .qlsp-finance-body>details>summary{cursor:pointer;color:#475569;font-weight:600;list-style:none}
+.qlsp-order-finance .qlsp-finance-body>details>summary::-webkit-details-marker{display:none}
+.qlsp-order-finance .qlsp-finance-body>details>summary::before{content:'▶';display:inline-block;margin-right:5px;color:#64748b;font-size:10px}
+.qlsp-order-finance .qlsp-finance-body>details[open]>summary::before{content:'▼'}
+`;document.head.append(s);})();
 (()=>{const s=document.createElement('style');s.textContent='.qlsp-finance-sku{display:inline-flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.qlsp-finance-sku-item{display:inline-flex;align-items:center;gap:4px;color:#dc2626;font-size:12px}.qlsp-finance-sku-item button{border:1px solid #cbd5e1;background:#fff;border-radius:3px;padding:0 6px;font-size:11px;line-height:16px;cursor:pointer;color:#1d4ed8}[data-qlsp-fin-sku] .shopee-qlsp-sku-display{display:none!important}';document.head.append(s);})();
 (()=>{const s=document.createElement('style');s.textContent='.qlsp-finance-status{order:-1;background:#e0f2fe;color:#0369a1;font-weight:600;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap}.qlsp-order-finance .ud-ct-badge{order:8;font-size:11px!important;padding:1px 6px!important}';document.head.append(s);})();
 (()=>{const s=document.createElement('style');s.textContent='.qlsp-fin-list .ud-ct-badge{visibility:hidden}.qlsp-fin-list .qlsp-order-finance .ud-ct-badge{visibility:visible}';document.head.append(s);try{document.documentElement.classList.toggle('qlsp-fin-list',location.pathname.split('/').filter(Boolean).join('/')==='portal/sale/order');}catch(e){}})();

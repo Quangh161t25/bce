@@ -21,7 +21,7 @@
   </div>
 
   <div class="tab-group-btns" id="tab-group-btns-1">
-    <button class="tab-btn active" data-tab="tab-web-sp">Web bán SP</button>
+    <button class="tab-btn" data-tab="tab-web-sp">Web bán SP</button>
     <button class="tab-btn" data-tab="tab-in-nang-cao">Sao chép sản phẩm</button>
     <button class="tab-btn" data-tab="tab-clone-schedule">Hẹn giờ sao chép</button>
     <button class="tab-btn" data-tab="tab-clone-manual">Sao chép tay</button>
@@ -38,15 +38,17 @@
     <button class="tab-btn" data-tab="tab-hieu-qua-sp">Hiệu quả SP</button>
     <button class="tab-btn" data-tab="tab-autoin">Auto In</button>
     <button class="tab-btn" data-tab="tab-autochat">Auto Chat</button>
-    <button class="tab-btn" data-tab="tab-notes">📝 Ghi chú</button>
+    <button class="tab-btn active" data-tab="tab-notes">📝 Ghi chú</button>
     <button class="tab-btn" id="btn-open-web" title="Mở giao diện web quản lý (tab CHỜ LẤY HÀNG, DS SP, ĐH...)" style="background: linear-gradient(135deg, #0f766e, #0d9488); color: white; font-weight: bold;">🌐 Web</button>
   </div>
 
   <div class="tab-group-btns" id="tab-group-btns-2" style="display: none;">
+    <button class="tab-btn" data-tab="tab-dashboard" style="background: linear-gradient(135deg, #7c3aed, #a855f7); color: white; font-weight: bold;">📊 Dashboard</button>
     <button class="tab-btn" data-tab="tab-chat-ai">Chat AI</button>
     <button class="tab-btn" data-tab="tab-hang-hoan">Hàng Hoàn</button>
     <button class="tab-btn" data-tab="tab-api-images">Ảnh AI & API</button>
     <button class="tab-btn" data-tab="tab-doanh-thu">Doanh Thu</button>
+    <button class="tab-btn" data-tab="tab-so-du">Số dư</button>
     <button class="tab-btn" data-tab="tab-tools">Tiện Ích</button>
     <button class="tab-btn" data-tab="tab-images">Ảnh</button>
     <button class="tab-btn" data-tab="tab-print">In</button>
@@ -63,6 +65,42 @@
   <button class="tab-btn" data-tab="tab-flash-sale" style="display: none;">Flash Sale</button>
 </div>
 
+
+<div id="tab-dashboard" class="tab-content" hidden>
+  <div style="padding: 12px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+      <h3 style="margin: 0; font-size: 15px; color: #6d28d9;">📊 Dashboard tổng hợp</h3>
+      <button id="dash-run" type="button" style="padding: 6px 16px; background: linear-gradient(135deg, #7c3aed, #a855f7); color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px;">▶ Chạy</button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; font-size: 12px; color: #475569;">
+      <label>Từ ngày: <input id="dash-from" type="date" style="padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 4px;"></label>
+      <label>Đến ngày: <input id="dash-to" type="date" style="padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 4px;"></label>
+      <button id="dash-today" type="button" style="padding: 4px 10px; background: #e0e7ff; color: #4338ca; border: none; border-radius: 4px; cursor: pointer; font-weight: 600;">Hôm nay</button>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px;">
+      <div style="background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #bfdbfe; border-radius: 10px; padding: 14px 10px; text-align: center;">
+        <div style="font-size: 12px; color: #1d4ed8; font-weight: 600;">🛒 Đơn hôm nay</div>
+        <div id="dash-orders" style="font-size: 28px; font-weight: 800; color: #1e3a8a; margin-top: 4px;">—</div>
+        <div id="dash-orders-sub" style="font-size: 10px; color: #64748b; margin-top: 2px;">&nbsp;</div>
+      </div>
+      <div style="background: linear-gradient(135deg, #fff7ed, #ffedd5); border: 1px solid #fed7aa; border-radius: 10px; padding: 14px 10px; text-align: center;">
+        <div style="font-size: 12px; color: #c2410c; font-weight: 600;">↩️ Đơn hoàn</div>
+        <div id="dash-returns" style="font-size: 28px; font-weight: 800; color: #9a3412; margin-top: 4px;">—</div>
+        <div id="dash-returns-sub" style="font-size: 10px; color: #64748b; margin-top: 2px;">&nbsp;</div>
+      </div>
+      <div style="background: linear-gradient(135deg, #ecfdf5, #d1fae5); border: 1px solid #a7f3d0; border-radius: 10px; padding: 14px 10px; text-align: center;">
+        <div style="font-size: 12px; color: #047857; font-weight: 600;">📦 Kho nhận</div>
+        <div id="dash-kho" style="font-size: 28px; font-weight: 800; color: #065f46; margin-top: 4px;">—</div>
+        <div id="dash-kho-sub" style="font-size: 10px; color: #64748b; margin-top: 2px;">&nbsp;</div>
+      </div>
+    </div>
+
+    <div id="dash-status" style="font-size: 11px; color: #64748b; min-height: 16px;"></div>
+    <div id="dash-log" style="margin-top: 8px; font-size: 11px; color: #475569; max-height: 160px; overflow-y: auto; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px; display: none;"></div>
+  </div>
+</div>
 
 <div id="tab-tools" class="tab-content" hidden>
 <header class="panel-header">
@@ -795,9 +833,10 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
   <div id="ztn-list" style="max-height:440px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px;font-size:12px"></div>
 </div>
 
-<div id="tab-notes" class="tab-content" hidden>
+<div id="tab-notes" class="tab-content active">
   <h2 style="color:#ee4d2d;font-size:13px;margin:0 0 8px">📝 Ghi chú</h2>
-  <div class="nt-box">
+  <button type="button" id="nt-toggle-form" style="width:100%;background:#ee4d2d;color:#fff;border:0;border-radius:8px;padding:8px;font-size:13px;font-weight:bold;cursor:pointer;margin-bottom:8px">➕ Thêm ghi chú mới</button>
+  <div class="nt-box" id="nt-add-box" hidden>
     <div class="nt-row">
       <input type="date" id="nt-date" title="Ngày">
       <select id="nt-status" title="Tình trạng"><option>Cần làm</option><option>Đang làm</option><option>Xong</option></select>
@@ -1477,7 +1516,7 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
   </div>
 </div>
 
-<div id="tab-web-sp" class="tab-content active">
+<div id="tab-web-sp" class="tab-content" hidden>
   <header class="panel-header">
     <h1>Web Bán Sản Phẩm (Sheet WEB_SP)</h1>
   </header>
@@ -1764,6 +1803,61 @@ Vui lòng mở trang Kênh Người Bán và mở Popup thêm sản phẩm Flash
   </div>
 </div>
 
+<div id="tab-thu-chi" class="tab-content" hidden>
+  <section class="tool-section" style="border-left:4px solid #0f766e;padding:10px 10px 8px;">
+    <div class="section-head"><h2>Thu Chi</h2><span id="tc-summary" style="font-size:12px;color:#64748b"></span></div>
+    <div style="display:grid;grid-template-columns:110px 1fr 130px 1fr 130px 1fr auto;gap:6px;align-items:center;margin-bottom:8px;">
+      <input id="tc-ma-gian" placeholder="Mã gian">
+      <input id="tc-ngay" type="date">
+      <select id="tc-thu-chi"><option value="thu">Thu</option><option value="chi">Chi</option></select>
+      <select id="tc-truong"><option value="đơn hàng">Theo đơn hàng</option><option value="quảng cáo">Theo quảng cáo</option><option value="khác">Khác</option></select>
+      <input id="tc-mdh" placeholder="Mã đơn (nếu có)">
+      <input id="tc-so-tien" type="number" min="0" step="1" placeholder="Số tiền">
+      <button id="tc-add" type="button" class="primary-action" style="margin:0">Thêm dòng</button>
+    </div>
+    <input id="tc-ghi-chu" placeholder="Ghi chú" style="width:100%;margin-bottom:8px">
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+      <button id="tc-load" type="button" class="ghost">🔄 Đọc Thu Chi</button>
+      <button id="tc-load-orders" type="button" class="ghost">📦 Hiện thu từ đơn hàng</button>
+      <button id="tc-save-virtual" type="button" class="primary-action" style="margin:0">☁️ Ghi các dòng thu đơn hàng</button>
+      <span id="tc-status" style="font-size:12px;color:#64748b"></span>
+    </div>
+    <div id="tc-virtual" style="max-height:180px;overflow:auto;margin-bottom:8px"></div>
+    <div id="tc-table" style="max-height:260px;overflow:auto;border:1px solid #e2e8f0;border-radius:5px"></div>
+  </section>
+</div>
+
+<div id="tab-so-du" class="tab-content" hidden>
+  <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+    <h2 style="margin:0;color:#2563eb;font-size:13px">💰 Số dư ShopeePay</h2>
+    <button id="wallet-run" type="button" class="primary-action" style="padding:4px 12px">▶ Chạy</button>
+  </div>
+  <div class="sodu-controls" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:6px 0;padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:12px">
+    <label style="display:flex;align-items:center;gap:4px;font-weight:600;color:#334155">Thời gian:
+      <select id="wallet-date-preset" style="font-size:12px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:4px;background:white">
+        <option value="today">Hôm nay</option>
+        <option value="yesterday">Hôm qua</option>
+        <option value="7days" selected>7 ngày qua</option>
+        <option value="30days">30 ngày qua</option>
+        <option value="custom">Tùy chọn khoảng ngày</option>
+      </select>
+    </label>
+    <div id="wallet-custom-date" style="display:none;gap:4px;align-items:center">
+      <input type="date" id="wallet-from" style="padding:2px 4px;border:1px solid #cbd5e1;border-radius:4px">
+      <span>-</span>
+      <input type="date" id="wallet-to" style="padding:2px 4px;border:1px solid #cbd5e1;border-radius:4px">
+    </div>
+    <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="wallet-tosheet" checked> Ghi Google Sheet</label>
+  </div>
+  <div style="display:flex;gap:14px;font-size:11px;color:#475569;margin-bottom:4px">
+    <span>Giao dịch: <b id="wallet-count">0</b></span>
+    <span>Số trang: <b id="wallet-pages">0</b></span>
+    <span>Đã thêm Sheet: <b id="wallet-added" style="color:#16a34a">0</b></span>
+  </div>
+  <div id="wallet-status" class="muted small" style="margin:6px 0">Chọn Từ ngày / Đến ngày rồi bấm ▶ Chạy. (Mở sẵn 1 tab banhang.shopee.vn và đã đăng nhập.)</div>
+  <div id="wallet-log" style="max-height:120px;overflow:auto;font-size:11px;background:#0f172a;color:#cbd5e1;border-radius:6px;padding:6px 8px;margin-bottom:6px;font-family:monospace;line-height:1.5;display:none"></div>
+  <div style="overflow:auto;max-height:calc(100vh - 300px)"><table id="wallet-table" class="data-table" style="width:100%"><thead><tr><th>Ngày</th><th>Loại giao dịch / Mô tả</th><th>Order ID</th><th>Dòng tiền</th><th>Số tiền</th><th>Trạng thái</th></tr></thead><tbody><tr><td colspan="6" class="muted">Chưa có dữ liệu.</td></tr></tbody></table></div>
+</div>
 <div id="tab-hh-api" class="tab-content" hidden>
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Hàng hoàn API → HH API</b><button id="hh-api-open" type="button">Mở trang rộng ↗</button></div>
   <iframe id="hh-api-frame" title="Hàng hoàn API" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:0"></iframe>
@@ -2241,10 +2335,12 @@ Kết quả trả về sẽ tự động định dạng bằng HTML cơ bản (&
 <script src="tabs/km_tab.js"></script>
 <script src="tabs/web_sp_tab.js"></script>
 <script src="tabs/hang_hoan_tab.js"></script>
+<script src="tabs/dashboard_tab.js"></script>
 <script src="tabs/hh_api_tab.js"></script>
 <script src="tabs/hieu_qua_sp_tab.js"></script>
 <script src="tabs/day_sp_tab.js"></script>
 <script src="tabs/doanh_thu_tab.js"></script>
+<script src="tabs/thu_chi_tab.js"></script>
 <script src="tabs/chat_ai_tab.js"></script>
 
 

@@ -5,7 +5,7 @@
 // Dòng tới giờ nhưng Chrome đang ở gian khác: ghi Kết quả "chờ đăng nhập gian X", phút sau kiểm tra lại.
 (() => {
   const SHEET = 'HEN_GIO_SAO_CHEP';
-  const HEAD = ['ID', 'Link sản phẩm', 'Mã gian', 'Thời gian đăng', 'Trạng thái', 'Kết quả', 'Cập nhật lúc'];
+  const HEAD = ['ID', 'Link sản phẩm', 'Mã gian', 'Thời gian đăng', 'Trạng thái', 'Kết quả', 'Cập nhật lúc', 'Ảnh sản phẩm'];
   const ACTIVE = 'csch_active'; // { row, itemId, gian, productTab, appTab, startedAt }
   const TIMEOUT = 20 * 60e3;
   const q = `'${SHEET}'`;
@@ -27,9 +27,10 @@
     return { token, sheetId };
   }
   async function readAll(c) {
-    const values = await fetchSheetValues(`${q}!A:G`, c.token, 30000, c.sheetId);
-    if (!values.length || values[0][0] !== 'ID') await writeRange(c, `${q}!A1:G1`, [HEAD]);
-    return values.slice(1).map((r, i) => ({ row: i + 2, id: r[0] || '', link: r[1] || '', gian: String(r[2] || '').trim().toUpperCase(), time: r[3] || '', status: r[4] || '', result: r[5] || '' }));
+    const values = await fetchSheetValues(`${q}!A:H`, c.token, 30000, c.sheetId);
+    if (!values.length || values[0][0] !== 'ID') await writeRange(c, `${q}!A1:H1`, [HEAD]);
+    else if (String(values[0][7] || '').trim() !== 'Ảnh sản phẩm') await writeRange(c, `${q}!H1`, [['Ảnh sản phẩm']]);
+    return values.slice(1).map((r, i) => ({ row: i + 2, id: r[0] || '', link: r[1] || '', image: r[7] || '', gian: String(r[2] || '').trim().toUpperCase(), time: r[3] || '', status: r[4] || '', result: r[5] || '' }));
   }
   async function writeRange(c, range, values) {
     const { res, data } = await fetchJsonWithTimeout(`https://sheets.googleapis.com/v4/spreadsheets/${c.sheetId}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {
@@ -37,7 +38,7 @@
     }, 30000);
     if (!res.ok) throw new Error(data?.error?.message || 'Không ghi được sheet ' + SHEET);
   }
-  const setStatus = (c, row, status, result) => writeRange(c, `${q}!E${row}:G${row}`, [[status, result, nowText()]]);
+  const setStatus = (c, row, status, result) => writeRange(c, `${q}!E${row}:G${row}`, [[status, `${nowText()} · ${result || ''}`.trim(), nowText()]]);
   const currentGian = async () => {
     const st = await chrome.storage.local.get(['tcdd-shop-code', 'maGian', 'dhHoanTextValue']);
     return String(st['tcdd-shop-code'] || st.maGian || st.dhHoanTextValue || '').trim().toUpperCase();
@@ -87,13 +88,13 @@
   }
 
   async function start(c, r, itemId, gian) {
-    await setStatus(c, r.row, 'Đang đăng', `Bắt đầu ${nowText()} · gian ${gian}`);
+        await setStatus(c, r.row, 'Đang đăng', `Bắt đầu · gian ${gian} · Link: ${r.link}`);
     // SKU phân loại để trống; Sao chép sản phẩm tự bấm "⚡ Tự động" khi đã nạp xong sản phẩm này
     await chrome.storage.local.set({ [`modelSkus_${itemId}`]: {}, scl_auto_start: { itemId, at: Date.now(), fixed: true }, scl_clone_result: null });
     const productTab = await chrome.tabs.create({ url: r.link, active: false });
     await new Promise((res) => setTimeout(res, 5000)); // trang sản phẩm tải để bắt dữ liệu chi tiết
     const appTab = await chrome.tabs.create({ url: chrome.runtime.getURL(`extension/clone-tool/app.html?item=${itemId}`), active: false });
-    await chrome.storage.local.set({ [ACTIVE]: { row: r.row, itemId, gian, productTab: productTab.id, appTab: appTab.id, startedAt: Date.now() } });
+    await chrome.storage.local.set({ [ACTIVE]: { row: r.row, itemId, gian, link: r.link, productTab: productTab.id, appTab: appTab.id, startedAt: Date.now() } });
   }
   async function finish(active) {
     for (const id of [active.productTab, active.appTab]) if (id) await chrome.tabs.remove(id).catch(() => {});
@@ -108,7 +109,7 @@
     if (!active || String(res.itemId) !== String(active.itemId)) return;
     try {
       const c = await ctx();
-      await setStatus(c, active.row, res.ok ? 'Đã đăng' : 'Lỗi', res.ok ? `ID sản phẩm mới ${res.productId} · gian ${active.gian}` : res.error);
+      await setStatus(c, active.row, res.ok ? 'Đã đăng' : 'Lỗi', res.ok ? `ID sản phẩm mới ${res.productId} · gian ${active.gian} · Link: ${active.link || ''}` : `Nguyên nhân: ${res.error || 'Không rõ'} · Link: ${active.link || ''}`);
     } finally { await finish(active); }
   });
 
@@ -117,8 +118,8 @@
     const c = await ctx();
     const rows = await readAll(c);
     const next = rows.length + 2;
-    const add = list.map((x, i) => [`HG${Date.now()}${i}`, x.link, String(x.gian || '').toUpperCase(), x.time, 'Chờ đăng', x.note || '', nowText()]);
-    if (add.length) await writeRange(c, `${q}!A${next}:G${next + add.length - 1}`, add);
+    const add = list.map((x, i) => [`HG${Date.now()}${i}`, x.link, String(x.gian || '').toUpperCase(), x.time, 'Chờ đăng', x.note || '', nowText(), x.image || '']);
+    if (add.length) await writeRange(c, `${q}!A${next}:H${next + add.length - 1}`, add);
     tick();
     return { ok: true, added: add.length };
   }
@@ -133,7 +134,8 @@
       if (msg.type === 'CSCH_LIST') return { ok: true, rows: await readAll(c), gian: await currentGian() };
       if (msg.type === 'CSCH_ADD') return addRows(msg.rows || []);
       if (msg.type === 'CSCH_SET') { await setStatus(c, msg.row, msg.status, msg.result || ''); tick(); return { ok: true }; }
-      if (msg.type === 'CSCH_DELETE') { await writeRange(c, `${q}!A${msg.row}:G${msg.row}`, [['', '', '', '', '', '', '']]); return { ok: true }; }
+      if (msg.type === 'CSCH_RUN_NOW') { await tick(); return { ok: true }; }
+      if (msg.type === 'CSCH_DELETE') { await writeRange(c, `${q}!A${msg.row}:H${msg.row}`, [['', '', '', '', '', '', '', '']]); return { ok: true }; }
       return { ok: false, error: 'Lệnh không hợp lệ' };
     })().then(reply, (e) => reply({ ok: false, error: String(e && e.message ? e.message : e) }));
     return true;

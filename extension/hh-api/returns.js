@@ -28,7 +28,7 @@
     'Mã gian', 'ID shop', 'Loại', 'Mã đơn', 'Mã yêu cầu', 'Trạng thái', 'Ghi chú trạng thái', 'Lý do', 'Phương án',
     'Người mua', 'Tên sản phẩm', 'Phân loại', 'SKU phân loại', 'SKU sản phẩm', 'Số lượng', 'Tiền hoàn',
     'Vận đơn giao', 'ĐVVC giao', 'Trạng thái giao', 'Vận đơn hoàn', 'ĐVVC hoàn', 'Trạng thái hoàn',
-    'Cập nhật vận chuyển', 'Link đơn', 'ID dòng', 'Đồng bộ lúc', 'Khóa', 'Ngày đặt đơn', 'Ngày hoàn hàng'
+    'Cập nhật vận chuyển', 'Link đơn', 'ID dòng', 'Đồng bộ lúc', 'Khóa', 'Ngày đặt đơn', 'Ngày hoàn hàng', 'Ngày trả hàng'
   ];
   const IGNORE_ON_COMPARE = ['Đồng bộ lúc', 'Khóa'];
 
@@ -55,6 +55,22 @@
   }
 
   const caseId = (c) => String(c.entity_id_str || `${c.entity_type}-${c.return_id || c.order_id}`);
+
+  // Ngày "Đã giao hàng ngày ..." = ngày trả hàng. Ưu tiên chiều hoàn (reverse) đã giao, nếu không có thì chiều giao (forward) đã giao.
+  function returnDeliveredTs(c) {
+    const fwd = c.forward_logistics_info || {};
+    const rev = c.reverse_logistics_info || {};
+    const isDelivered = (t) => /đã giao|da giao/i.test(String(t || ''));
+    if (isDelivered(rev.aggregated_logistics_status_text)) return Number(rev.latest_logistics_status_update_time) || 0;
+    if (isDelivered(fwd.aggregated_logistics_status_text)) return Number(fwd.latest_logistics_status_update_time) || 0;
+    return 0;
+  }
+  function returnDeliveredDate(c) {
+    const ts = returnDeliveredTs(c);
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
+  }
 
   // Khóa dòng cũ (chưa có cột Khóa): gian + yêu cầu + tên sản phẩm + phân loại
   const legacyKey = (r) => [r['Mã gian'], r['ID dòng'], r['Tên sản phẩm'], r['Phân loại']].map((v) => String(v ?? '').trim()).join('|');
@@ -104,7 +120,8 @@
         'Đồng bộ lúc': syncedAt,
         'Khóa': [code, c.return_sn || c.order_sn || caseId(c), item, n > 1 ? n : ''].filter(Boolean).join('|'),
         'Ngày đặt đơn': dateFromSn(c.order_sn),
-        'Ngày hoàn hàng': dateFromSn(c.return_sn)
+        'Ngày hoàn hàng': dateFromSn(c.return_sn),
+        'Ngày trả hàng': returnDeliveredDate(c)
       };
       return HEADERS.map((h) => record[h]);
     });
@@ -156,5 +173,5 @@
     return result;
   }
 
-  root.HHReturns = { dateFromSn, timeValue, SHEET_TITLE, LIST_PATH, PAGE_SIZE, MAX_PAGES, LIST_BODY, TYPES, HEADERS, formatTime, caseId, caseToRows, sheetRecords, diffRows };
+  root.HHReturns = { dateFromSn, timeValue, SHEET_TITLE, LIST_PATH, PAGE_SIZE, MAX_PAGES, LIST_BODY, TYPES, HEADERS, formatTime, caseId, returnDeliveredTs, returnDeliveredDate, caseToRows, sheetRecords, diffRows };
 })(typeof self !== 'undefined' ? self : globalThis);

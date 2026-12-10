@@ -41,6 +41,20 @@
     $('nt-cancel').hidden = true;
   }
 
+  // Form thêm/sửa ghi chú: thu gọn mặc định, bấm nút để mở ra điền
+  function openForm(show) {
+    const box = $('nt-add-box'), tgl = $('nt-toggle-form');
+    if (!box || !tgl) return;
+    box.hidden = !show;
+    tgl.textContent = show ? '✕ Đóng' : '➕ Thêm ghi chú mới';
+  }
+  $('nt-toggle-form')?.addEventListener('click', () => {
+    const willShow = $('nt-add-box').hidden;
+    if (willShow) resetForm();
+    openForm(willShow);
+    if (willShow) $('nt-content').focus();
+  });
+
   function filtered() {
     const from = $('nt-f-from').value, to = $('nt-f-to').value;
     const p = norm($('nt-f-product').value), st = $('nt-f-status').value, od = norm($('nt-f-order').value);
@@ -74,9 +88,9 @@
     } else {
       notes.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), created: Date.now(), ...data });
     }
-    save(); resetForm(); render();
+    save(); resetForm(); render(); openForm(false);
   });
-  $('nt-cancel').addEventListener('click', () => { resetForm(); });
+  $('nt-cancel').addEventListener('click', () => { resetForm(); openForm(false); });
 
   $('nt-body').addEventListener('change', (e) => {
     const sel = e.target.closest('.nt-st'); if (!sel) return;
@@ -95,6 +109,7 @@
       notes = notes.filter((x) => x.id !== id); save(); render();
     } else {
       editId = id;
+      openForm(true);
       $('nt-date').value = n.date; $('nt-status').value = n.status; $('nt-product').value = n.product; $('nt-order').value = n.order || ''; $('nt-return').value = n.ret || ''; $('nt-content').value = n.content;
       $('nt-save').textContent = '💾 Lưu sửa'; $('nt-cancel').hidden = false; $('nt-content').focus();
     }

@@ -35,6 +35,14 @@ function download(filename, content, type) {
 const today = () => new Date().toISOString().slice(0, 10);
 // Ngày đặt: lấy từ mã đơn (YYMMDD), dự phòng bằng thời gian Shopee trả về
 const orderDate = (o) => o.orderDate || (o.createTime ? new Date(o.createTime * 1000).toLocaleDateString('vi-VN') : '-');
+function indexOrderTimestamp(item) {
+  const v = item || {};
+  const direct = Number(v.create_time ?? v.createTime ?? v.order_time ?? v.orderTime ?? v.update_time ?? 0);
+  if (direct > 0) return direct;
+  const sn = String(v.order_sn ?? v.orderSn ?? '');
+  const m = sn.match(/^(\d{2})(\d{2})(\d{2})/);
+  return m ? Date.UTC(2000 + Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000 : 0;
+}
 
 // ---------- Trạng thái ----------
 const state = {
@@ -101,12 +109,38 @@ function updateSavedCount() {
   if (el) el.textContent = state.all.length;
 }
 
+function appendLoadLog(message) {
+  const line = `[${new Date().toLocaleString('vi-VN')}] ${message}`;
+  let logs = [];
+  try { logs = JSON.parse(localStorage.getItem('orderToolLoadLog') || '[]'); } catch (_) {}
+  logs.push(line); logs = logs.slice(-200);
+  try { localStorage.setItem('orderToolLoadLog', JSON.stringify(logs)); } catch (_) {}
+  const box = $('#loadLog'); if (box) box.textContent = logs.join('\n');
+}
+
+function renderLoadLog() {
+  const box = $('#loadLog'); if (!box) return;
+  try { box.textContent = JSON.parse(localStorage.getItem('orderToolLoadLog') || '[]').join('\n'); } catch (_) { box.textContent = ''; }
+}
+
+// Cập nhật đơn vào state.all: đã có thì ghi đè (cập nhật), chưa có thì thêm lên đầu.
+// Trả về true nếu là đơn mới, false nếu chỉ cập nhật đơn cũ.
+function upsertOrderInState(o) {
+  const k1 = o.orderId ? String(o.orderId) : '';
+  const k2 = o.orderSn ? String(o.orderSn) : '';
+  const idx = state.all.findIndex((x) => (k1 && String(x.orderId) === k1) || (k2 && String(x.orderSn) === k2));
+  if (idx >= 0) { state.all[idx] = o; return false; }
+  state.all.unshift(o);
+  return true;
+}
+
 async function loadOrders() {
   if (state.loading) return;
   const tab = currentTab();
   if (!tab) return toast('Nhập mã trạng thái', 'error');
   const max = Number($('#maxOrders').value) || 10;
   const autoIncome = $('#autoIncome').checked;
+  appendLoadLog(`Bắt đầu lấy đơn · trạng thái ${tab} · tối đa ${max} · doanh thu ${autoIncome ? 'có' : 'không'}`);
 
   state.loading = true;
   state.stop = false;
@@ -116,63 +150,54 @@ async function loadOrders() {
   $('#btnStop').classList.remove('hidden');
   const progress = $('#progress');
 
-  // Tập hợp các mã đơn đã lưu để bỏ qua, không tải lại
-  const savedKeys = new Set();
-  for (const o of state.all) {
-    if (o.orderId) savedKeys.add(String(o.orderId));
-    if (o.orderSn) savedKeys.add(String(o.orderSn));
-  }
-
-  let newLoaded = 0; // Đếm số đơn mới tải thêm trong lần này
+  // Tải LẠI các đơn MỚI NHẤT: không bỏ qua đơn đã lưu, mà cập nhật lại.
+  const processed = new Set(); // tránh xử lý trùng trong 1 lần chạy
+  const loadedList = [];       // các đơn vừa tải (để tự gửi Sheet)
+  let newLoaded = 0;   // đơn mới (chưa có trong máy)
+  let refreshed = 0;   // đơn đã có, được cập nhật lại
+  let done = 0;        // tổng đã xử lý (= đơn mới nhất đã tải lại)
   let total = 0;
 
   try {
     let sentinel = '';
-    for (let page = 1; !state.stop && newLoaded < max; page++) {
-      progress.textContent = `Đang quét trang ${page} (đã tìm được ${newLoaded}/${max} đơn mới)...`;
+    for (let page = 1; !state.stop && done < max; page++) {
+      progress.textContent = `Đang quét trang ${page} (đã tải lại ${done}/${max} đơn mới nhất)...`;
       const res = await api.listIndex({ tab, page, pageSize: 40, sentinel });
       total = res.total || total;
       if (!res.index || !res.index.length) break;
 
-      // Lọc các item trong index chưa có trong danh sách đã lưu
-      const neededIndex = [];
-      for (const item of res.index) {
+      // Lấy các đơn mới nhất trong index (KHÔNG bỏ qua đơn đã lưu — mục tiêu là load lại)
+      const neededIndex = res.index.filter((item) => {
         const id = item ? String(item.order_id ?? item.orderId ?? item.order_sn ?? item.orderSn ?? '') : '';
-        if (id && savedKeys.has(id)) {
-          continue; // Đơn đã có trong máy, bỏ qua
-        }
-        neededIndex.push(item);
-      }
-
-      // Giới hạn số đơn cần lấy thêm ở trang này (đủ max thì dừng)
-      const toFetch = neededIndex.slice(0, max - newLoaded);
+        return id && !processed.has(id);
+      });
+      neededIndex.sort((a, b) => indexOrderTimestamp(b) - indexOrderTimestamp(a));
+      const toFetch = neededIndex.slice(0, max - done);
 
       // Lấy chi tiết từng nhóm 5 đơn
-      for (let i = 0; i < toFetch.length && !state.stop && newLoaded < max; i += 5) {
-        const chunk = toFetch.slice(i, Math.min(i + 5, toFetch.length, i + (max - newLoaded)));
+      for (let i = 0; i < toFetch.length && !state.stop && done < max; i += 5) {
+        const chunk = toFetch.slice(i, Math.min(i + 5, toFetch.length, i + (max - done)));
         const cards = await api.cards({ tab, index: chunk });
         for (const c of cards) {
-          if (newLoaded >= max || state.stop) break;
+          if (done >= max || state.stop) break;
           let o = parseOrder(c);
-          // Card danh sách thiếu SKU phân loại / đơn giá: lấy luôn chi tiết đơn
-          if (o.orderId && !savedKeys.has(String(o.orderId))) {
-            progress.textContent = `Đã tải ${newLoaded + 1}/${max} đơn mới – đang lấy chi tiết...`;
+          const k1 = o.orderId ? String(o.orderId) : '';
+          const k2 = o.orderSn ? String(o.orderSn) : '';
+          if ((k1 && processed.has(k1)) || (k2 && processed.has(k2))) continue;
+          // Luôn lấy chi tiết đơn để dữ liệu được cập nhật mới nhất
+          if (o.orderId) {
+            progress.textContent = `Đã tải ${done + 1}/${max} đơn mới nhất – đang lấy chi tiết...`;
             try { o = parseOrder(c, (await api.getOne(o.orderId)) || {}); } catch (e) { o.detailError = e.message; }
           }
           if (!o.status) o.status = tab !== 100 ? state.tabLabel : (o.statusCode !== '' ? `Mã trạng thái ${o.statusCode}` : '');
           // Giữ mã chỉ mục + tab để sau này "Load lại" đúng đơn này
           o.indexItem = chunk.find((it) => String(it?.order_id ?? '') === String(o.orderId)) || null;
           o.loadTab = tab;
-          const k1 = o.orderId ? String(o.orderId) : '';
-          const k2 = o.orderSn ? String(o.orderSn) : '';
-          if ((k1 && savedKeys.has(k1)) || (k2 && savedKeys.has(k2))) {
-            continue; // Đã lưu
-          }
-          if (k1) savedKeys.add(k1);
-          if (k2) savedKeys.add(k2);
+          if (k1) processed.add(k1);
+          if (k2) processed.add(k2);
 
           if (autoIncome && o.orderId) {
-            progress.textContent = `Đã tải ${newLoaded + 1}/${max} đơn mới – đang lấy doanh thu...`;
+            progress.textContent = `Đã tải ${done + 1}/${max} đơn mới nhất – đang lấy doanh thu...`;
             try { await loadIncome(o); } catch (e) { o.incomeError = e.message; }
             await sleep(150);
           }
@@ -180,18 +205,21 @@ async function loadOrders() {
           // Lưu đơn vào IndexedDB
           await saveOrder(o);
 
-          // Thêm vào danh sách bộ nhớ (đầu mảng để ưu tiên hiển thị)
-          state.all.unshift(o);
-          newLoaded++;
+          // Cập nhật nếu đã có, thêm mới nếu chưa có
+          const isNew = upsertOrderInState(o);
+          if (isNew) newLoaded++; else refreshed++;
+          done++;
+          loadedList.push(o);
+          appendLoadLog(`${isNew ? 'Thêm' : 'Cập nhật'} đơn ${o.orderSn || o.orderId} · ngày ${orderDate(o)} · doanh thu ${o.income ? 'OK' : (o.incomeError ? 'LỖI' : 'không lấy')}`);
           updateSavedCount();
         }
         render();
-        progress.textContent = `Đã tải ${newLoaded}/${max} đơn mới...`;
+        progress.textContent = `Đã tải lại ${done}/${max} đơn mới nhất...`;
         await sleep(250);
       }
 
-      // Nếu đã đủ số lượng đơn cần lấy
-      if (newLoaded >= max) break;
+      // Đã đủ số đơn mới nhất cần tải
+      if (done >= max) break;
 
       // Trang cuối cùng nếu Shopee trả ít hơn 40 đơn
       if (res.index.length < 40) break;
@@ -205,16 +233,22 @@ async function loadOrders() {
     }
 
     if (state.stop) {
-      progress.textContent = `Đã dừng – tải & lưu được ${newLoaded} đơn mới (tổng: ${state.all.length} đơn trong bộ nhớ máy)`;
-      toast(`Đã dừng. Lấy thêm được ${newLoaded} đơn mới`, 'info');
-    } else if (newLoaded === 0) {
-      progress.textContent = `Tất cả đơn đã có trong bộ nhớ máy (tổng: ${state.all.length} đơn).`;
-      toast('Tất cả các đơn đã có sẵn trong bộ nhớ máy (không có đơn mới)', 'info');
+      progress.textContent = `Đã dừng – tải lại ${done} đơn mới nhất (mới ${newLoaded}, cập nhật ${refreshed}; tổng lưu: ${state.all.length})`;
+      toast(`Đã dừng. Tải lại ${done} đơn mới nhất`, 'info');
+    } else if (done === 0) {
+      progress.textContent = `Không có đơn nào ở trạng thái này (tổng: ${state.all.length} đơn).`;
+      toast('Không lấy được đơn nào', 'info');
     } else {
-      progress.textContent = `Đã tải & lưu thêm ${newLoaded} đơn mới vào bộ nhớ máy (tổng lưu: ${state.all.length} đơn)`;
-      toast(`Đã tải & lưu ${newLoaded} đơn mới vào bộ nhớ máy thành công`, 'success');
+      progress.textContent = `Đã tải lại ${done} đơn mới nhất (mới ${newLoaded}, cập nhật ${refreshed}); tổng lưu: ${state.all.length} đơn`;
+      toast(`Đã tải lại ${done} đơn mới nhất (mới ${newLoaded}, cập nhật ${refreshed})`, 'success');
+      if ($('#autoPushToSheet')?.checked) {
+        progress.textContent = 'Đang tự gửi các đơn vừa lấy vào Google Sheet…';
+        await pushDh(loadedList);
+      }
     }
+    appendLoadLog(`Hoàn tất tải lại · ${done} đơn mới nhất (mới ${newLoaded}, cập nhật ${refreshed}) · tổng đang lưu ${state.all.length}`);
   } catch (e) {
+    appendLoadLog(`Lỗi lấy đơn: ${e.message || e}`);
     progress.textContent = '';
     toast('Lỗi tải đơn: ' + e.message, 'error');
     if (e.response) console.warn('Phản hồi Shopee:', e.response);
@@ -272,7 +306,7 @@ function pushDh(list) {
   const btn = $('#btnToSheet'), info = $('#progress');
   pushing = pushing.then(async () => {
     // N đơn gần nhất (theo ngày đặt) theo ô số lượng
-    const n = Math.max(1, parseInt($('#toSheetCount').value, 10) || 50);
+    const n = Math.max(1, parseInt($('#maxOrders').value, 10) || 10);
     const orders = (list || state.all).filter((o) => o.orderId && o.orderSn)
       .sort((a, b) => (b.createTime || 0) - (a.createTime || 0)).slice(0, n);
     if (!orders.length) return toast('Chưa có đơn nào để tải vào Sheet', 'info');
@@ -286,6 +320,8 @@ function pushDh(list) {
       if (!res?.ok) throw new Error(res?.error || 'Không ghi được sheet DH');
     }
     info.textContent = '';
+    for (const o of orders) appendLoadLog(`Đã gửi Sheet DH: ${o.orderSn || o.orderId}`);
+    appendLoadLog(`Hoàn tất ghi Sheet DH · ${orders.length} đơn · thêm ${res.appended || 0} · cập nhật ${res.updated || 0} · không đổi ${res.unchanged || 0}`);
     toast(`Đã tải ${res.count} đơn vào Sheet: thêm ${res.appended} dòng, cập nhật ${res.updated}, không đổi ${res.unchanged}`, 'success');
   }).catch((e) => { info.textContent = ''; toast('Lỗi tải vào Sheet: ' + e.message, 'error'); })
     .finally(() => { btn.disabled = false; });
@@ -339,6 +375,7 @@ const INCOME_TABLE = [
   ['SHIPPING_FEE_PAID_BY_BUYER', 'Phí VC người mua trả'],
   ['ACTUAL_SHIPPING_FEE', 'Phí VC ước tính'],
   ['SHIPPING_REBATE_FROM_SHOPEE', 'Shopee trợ giá VC'],
+  ['TOTAL_EST_SHIPPING_FEE', 'Tổng phí VC ước tính'], // = người mua trả + VC ước tính + Shopee trợ giá
   ['COMMISSION_FEE', 'Phí cố định'],
   ['SERVICE_FEE', 'Phí dịch vụ'],
   ['TRANSACTION_FEE', 'Phí xử lý GD'],
@@ -366,6 +403,7 @@ const DEFAULT_ORDER_COLS = [
   { id: 'col_income_shipping_fee_paid_by_buyer', label: 'Phí VC người mua trả', defaultWidth: 100, defaultAlign: 'right' },
   { id: 'col_income_actual_shipping_fee', label: 'Phí VC ước tính', defaultWidth: 100, defaultAlign: 'right' },
   { id: 'col_income_shipping_rebate_from_shopee', label: 'Shopee trợ giá VC', defaultWidth: 100, defaultAlign: 'right' },
+  { id: 'col_income_total_est_shipping_fee', label: 'Tổng phí VC ước tính', defaultWidth: 115, defaultAlign: 'right' },
   { id: 'col_income_commission_fee', label: 'Phí cố định', defaultWidth: 90, defaultAlign: 'right' },
   { id: 'col_income_service_fee', label: 'Phí dịch vụ', defaultWidth: 90, defaultAlign: 'right' },
   { id: 'col_income_transaction_fee', label: 'Phí xử lý GD', defaultWidth: 90, defaultAlign: 'right' },
@@ -406,7 +444,13 @@ function incomeCells(o, rs) {
   }
   const f = o.income.byField;
   return INCOME_TABLE.map(([field]) => {
-    const v = f[field];
+    let v;
+    if (field === 'TOTAL_EST_SHIPPING_FEE') {
+      const a = f.SHIPPING_FEE_PAID_BY_BUYER, b = f.ACTUAL_SHIPPING_FEE, c = f.SHIPPING_REBATE_FROM_SHOPEE;
+      v = (a == null && b == null && c == null) ? null : (a || 0) + (b || 0) + (c || 0);
+    } else {
+      v = f[field];
+    }
     const cls = field === 'ESCROW_AMOUNT' ? 'money income' : 'money' + (v < 0 ? ' neg' : '');
     const text = v === null || v === undefined ? '' : money(v);
     return `<td ${rs} class="${cls}" data-col="col_income_${field.toLowerCase()}">${field === 'ESCROW_AMOUNT' ? `<b>${text}</b>` : text}</td>`;
@@ -529,11 +573,14 @@ function render() {
   $('#orderTable tbody').innerHTML = rows.length
     ? rows.map(orderRows).join('')
     : `<tr><td colspan="33" class="muted">${state.all.length ? 'Không có đơn khớp bộ lọc.' : 'Chọn trạng thái rồi bấm "Tải đơn hàng".'}</td></tr>`;
-  $('#pager').innerHTML = pages > 1
+  const pagerHtml = pages > 1
     ? `<button class="btn small" data-page="${state.page - 1}" ${state.page === 1 ? 'disabled' : ''}>‹ Trước</button>
-       <span>Trang ${state.page}/${pages}</span>
+       <span>Trang ${state.page}/${pages} · ${list.length} đơn</span>
        <button class="btn small" data-page="${state.page + 1}" ${state.page === pages ? 'disabled' : ''}>Sau ›</button>`
-    : '';
+    : `<span class="muted small">${list.length} đơn · không cần phân trang</span>`;
+  $('#pager').innerHTML = pagerHtml;
+  const pagerTop = $('#pager-top');
+  if (pagerTop) pagerTop.innerHTML = pagerHtml;
 
   const config = getTableConfig('orderTable', DEFAULT_ORDER_COLS);
   applyTableStyles('orderTable', config);
@@ -1008,22 +1055,51 @@ function showTopProducts() {
 $('#btnConnect').onclick = checkConnection;
 $('#tabSelect').onchange = () => $('#tabCustom').classList.toggle('hidden', $('#tabSelect').value !== 'custom');
 $('#btnLoad').onclick = loadOrders;
+$('#btnViewLoadLog').onclick = () => $('#loadLog')?.classList.toggle('hidden');
+renderLoadLog();
 $('#btnToSheet').onclick = () => pushDh();
-// Số lượng + tự tải vào Sheet theo chu kỳ (lưu cài đặt trên máy)
-let toSheetTimer = null;
-function setupToSheetAuto() {
-  clearInterval(toSheetTimer);
-  toSheetTimer = $('#toSheetAuto').checked ? setInterval(() => pushDh(), Math.max(1, Number($('#toSheetMin').value) || 30) * 60000) : null;
+// Tự lấy đơn theo chu kỳ; nếu tích "Lấy xong tự gửi Google Sheet" thì loadOrders
+// sẽ gửi ngay các đơn vừa lấy. Cấu hình được lưu trên máy.
+let autoFetchTimer = null;
+let autoFetchClock = null;
+let autoFetchNextAt = 0;
+function renderAutoFetchClock() {
+  const el = $('#nextFetchInfo'); if (!el) return;
+  if (!$('#autoFetchOn')?.checked || !autoFetchNextAt) { el.textContent = 'Tự động: đã tắt'; return; }
+  const left = Math.max(0, autoFetchNextAt - Date.now());
+  const total = Math.ceil(left / 1000), mm = Math.floor(total / 60), ss = String(total % 60).padStart(2, '0');
+  el.textContent = left ? `Lần tải tiếp: ${mm}:${ss}` : 'Đang chuẩn bị tải…';
 }
-function saveToSheetCfg() {
-  chrome.storage.local.set({ to_sheet_cfg: { count: $('#toSheetCount').value, auto: $('#toSheetAuto').checked, min: $('#toSheetMin').value } });
-  setupToSheetAuto();
+function setupAutoFetch() {
+  clearInterval(autoFetchTimer);
+  clearInterval(autoFetchClock);
+  autoFetchTimer = null;
+  autoFetchClock = null;
+  if ($('#autoFetchOn')?.checked) {
+    const ms = Math.max(1, Number($('#autoFetchMin').value) || 30) * 60000;
+    autoFetchNextAt = Date.now() + ms;
+    autoFetchTimer = setInterval(() => { autoFetchNextAt = Date.now() + ms; loadOrders(); }, ms);
+    autoFetchClock = setInterval(renderAutoFetchClock, 1000);
+  }
+  renderAutoFetchClock();
 }
-chrome.storage.local.get('to_sheet_cfg').then(({ to_sheet_cfg: c }) => {
-  if (c) { $('#toSheetCount').value = c.count || 50; $('#toSheetAuto').checked = !!c.auto; $('#toSheetMin').value = c.min || '30'; }
-  setupToSheetAuto();
+async function saveAutoFetchCfg() {
+  const cfg = {
+    enabled: !!$('#autoFetchOn')?.checked,
+    minutes: Math.max(1, Number($('#autoFetchMin')?.value) || 30),
+    push: !!$('#autoPushToSheet')?.checked
+  };
+  await chrome.storage.local.set({ order_auto_fetch_cfg: cfg });
+  setupAutoFetch();
+}
+chrome.storage.local.get(['order_auto_fetch_cfg', 'to_sheet_cfg']).then(({ order_auto_fetch_cfg: c, to_sheet_cfg: old }) => {
+  const cfg = c || { enabled: false, minutes: old?.min || 30, push: false };
+  if ($('#autoFetchOn')) $('#autoFetchOn').checked = !!cfg.enabled;
+  if ($('#autoFetchMin')) $('#autoFetchMin').value = cfg.minutes || 30;
+  if ($('#autoPushToSheet')) $('#autoPushToSheet').checked = !!cfg.push;
+  setupAutoFetch();
 });
-$('#toSheetCount').onchange = $('#toSheetAuto').onchange = $('#toSheetMin').onchange = saveToSheetCfg;
+$('#autoFetchOn').onchange = $('#autoFetchMin').onchange = $('#autoPushToSheet').onchange = saveAutoFetchCfg;
 $('#btnStop').onclick = () => { state.stop = true; };
 let t = null;
 $('#fSearch').oninput = () => { clearTimeout(t); t = setTimeout(() => { state.page = 1; render(); }, 250); };
@@ -1035,6 +1111,12 @@ $('#pager').onclick = (e) => {
   render();
   $('#orderTable').scrollIntoView({ behavior: 'smooth' });
 };
+$('#pager-top')?.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-page]');
+  if (!b) return;
+  state.page = Number(b.dataset.page);
+  render();
+});
 $('#orderTable tbody').onclick = (e) => {
   const b = e.target.closest('button[data-detail]');
   if (b) openDetail(b.dataset.detail);
@@ -1159,5 +1241,5 @@ async function initSavedOrders() {
 
 render();
 checkConnection();
-initSavedOrders().then(initAutoSync);
+initSavedOrders();
 loadDsPrice();

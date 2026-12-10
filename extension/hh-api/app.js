@@ -6,7 +6,7 @@ const { timeValue, LIST_PATH, LIST_BODY, PAGE_SIZE, MAX_PAGES, HEADERS, TYPES, c
 const $ = (s) => document.querySelector(s);
 
 // Tùy chỉnh cột (ẩn/hiện, thứ tự, độ rộng) — dùng chung table-customizer với Đơn Shopee
-const HH_COLS = [{"id":"c_gian","label":"Gian / Loại","defaultWidth":130},{"id":"c_order","label":"Mã đơn / Yêu cầu","defaultWidth":130},{"id":"c_product","label":"Sản phẩm","defaultWidth":260},{"id":"c_qty","label":"SL","defaultWidth":60},{"id":"c_status","label":"Trạng thái","defaultWidth":130},{"id":"c_reason","label":"Lý do / Phương án","defaultWidth":130},{"id":"c_refund","label":"Tiền hoàn","defaultWidth":130},{"id":"c_track","label":"Vận đơn","defaultWidth":130},{"id":"c_logistics","label":"Cập nhật VC","defaultWidth":130},{"id":"c_order_date","label":"Ngày đặt đơn","defaultWidth":130},{"id":"c_return_date","label":"Ngày hoàn hàng","defaultWidth":130}];
+const HH_COLS = [{"id":"c_gian","label":"Gian / Loại","defaultWidth":130},{"id":"c_order","label":"Mã đơn / Yêu cầu","defaultWidth":130},{"id":"c_product","label":"Sản phẩm","defaultWidth":260},{"id":"c_qty","label":"SL","defaultWidth":60},{"id":"c_status","label":"Trạng thái","defaultWidth":130},{"id":"c_reason","label":"Lý do / Phương án","defaultWidth":130},{"id":"c_refund","label":"Tiền hoàn","defaultWidth":130},{"id":"c_track","label":"Vận đơn","defaultWidth":130},{"id":"c_logistics","label":"Cập nhật VC","defaultWidth":130},{"id":"c_order_date","label":"Ngày đặt đơn","defaultWidth":130},{"id":"c_return_date","label":"Ngày hoàn hàng","defaultWidth":130},{"id":"c_delivered_date","label":"Ngày trả hàng","defaultWidth":130}];
 function applyCols() {
   const cfg = getTableConfig('hhTable', HH_COLS);
   applyTableStyles('hhTable', cfg);
@@ -98,14 +98,15 @@ function render() {
       cell(['div', 'Giao: ' + (r['Vận đơn giao'] || '—')], ['small', r['Trạng thái giao']], ['div', 'Hoàn: ' + (r['Vận đơn hoàn'] || '—')], ['small', r['Trạng thái hoàn']]),
       cell(['div', r['Cập nhật vận chuyển']]),
       cell(['div', r['Ngày đặt đơn']]),
-      cell(['div', r['Ngày hoàn hàng']])
+      cell(['div', r['Ngày hoàn hàng']]),
+      cell(['div', r['Ngày trả hàng']])
     );
     tr.querySelectorAll(':scope > td').forEach((td, i) => { td.dataset.col = HH_COLS[i].id; });
     body.appendChild(tr);
   }
   if (!list.length) {
     const td = document.createElement('td');
-    td.colSpan = 11;
+    td.colSpan = 12;
     td.className = 'empty';
     td.textContent = records().length ? 'Không có dòng phù hợp bộ lọc.' : (view === 'web' ? 'Chưa đọc đơn từ Shopee.' : 'Chưa có dữ liệu Sheet.');
     const tr = document.createElement('tr');
@@ -124,7 +125,6 @@ function showView(v) {
   $('#bar-web').hidden = v !== 'web';
   $('#page-limit-hint').hidden = v !== 'web';
   $('#bar-auto').hidden = v !== 'web';
-  $('#bar-sync').hidden = v !== 'web';
   $('#bar-sheet').hidden = v !== 'sheet';
   $('#search').value = filter[v].q;
   if (v === 'sheet' && !sheetValues.length) readSheet();
@@ -216,52 +216,8 @@ const send = (msg) => new Promise((resolve) => chrome.runtime.sendMessage(msg, r
 
 const resultText = (r) => `${r.added} dòng mới, ${r.updated} dòng cập nhật, ${r.unchanged} dòng không đổi`;
 
-// ---------- Ghi sang Google Sheet: HH API (hh) và HH_SHOP_DIEN (sd) dùng chung một cách làm ----------
-// Lấy N đơn mới nhất trong bảng bên dưới: chưa có thì thêm, có rồi mà khác thì cập nhật.
-const SYNC = {
-  hh: { name: 'Sheet HH API', key: 'hh_api_sheet', last: 'hh_api_sheet_last', btn: '#btn-write', what: 'đơn' },
-  sd: { name: 'HH_SHOP_DIEN', key: 'hh_shop_dien', last: 'hh_shop_dien_last', btn: '#btn-shop-dien', what: 'đơn Trả hàng + Giao không thành công' }
-};
-async function writeTarget(t) {
-  const s = SYNC[t];
-  if (busy) return;
-  const code = $('#code').value.trim().toUpperCase(), count = parseInt($(`#${t}-count`).value, 10) || 50;
-  if (!code) return setStatus('Nhập Mã gian trước.', 'err');
-  if (!confirm(`Ghi ${count} ${s.what} mới nhất của gian ${code} (trong bảng bên dưới) sang ${s.name}?\nĐơn chưa có được thêm; đơn đã có mà khác thì cập nhật.`)) return;
-  busy = true;
-  $(s.btn).disabled = true;
-  try {
-    setStatus(`Đang so sánh với ${s.name} và ghi...`);
-    const res = await send({ type: 'HH_API_SYNC_TOP', target: t, code, count });
-    if (!res?.ok) throw new Error(res?.error || 'Không ghi được');
-    if (t === 'hh') sheetValues = [];
-    setStatus(`✔ ${s.name} (gian ${code}, ${res.orders} đơn): ${resultText(res)}.`, 'ok');
-  } catch (e) {
-    setStatus(`Không ghi được ${s.name}: ${e.message}`, 'err');
-  } finally {
-    busy = false;
-    $(s.btn).disabled = false;
-  }
-}
-function showSyncLast(t, l) {
-  if (!l) return;
-  const when = new Date(l.at).toLocaleString('vi-VN');
-  $(`#${t}-last`).textContent = l.ok ? `Tự động lần gần nhất ${when}: thêm ${l.added}, cập nhật ${l.updated || 0}` : `Tự động lần gần nhất ${when} lỗi: ${l.error}`;
-}
-for (const t of Object.keys(SYNC)) {
-  const s = SYNC[t];
-  // Đổi cài đặt: lưu, đặt lại lịch và (nếu bật tự động) chạy ngay 1 lần
-  const save = () => chrome.storage.local.set({ [s.key]: { count: $(`#${t}-count`).value, auto: $(`#${t}-auto`).checked, min: $(`#${t}-min`).value } })
-    .then(() => send({ type: 'HH_API_SYNC_AUTO', target: t }));
-  chrome.storage.local.get([s.key, s.last]).then((x) => {
-    const c = x[s.key];
-    if (c) { $(`#${t}-count`).value = c.count || 50; $(`#${t}-auto`).checked = !!c.auto; $(`#${t}-min`).value = c.min || 15; }
-    showSyncLast(t, x[s.last]);
-  });
-  $(`#${t}-count`).onchange = $(`#${t}-min`).onchange = $(`#${t}-auto`).onchange = save;
-  $(s.btn).onclick = () => writeTarget(t);
-}
-chrome.storage.onChanged.addListener((c) => { for (const t of Object.keys(SYNC)) if (c[SYNC[t].last]) showSyncLast(t, c[SYNC[t].last].newValue); });
+// Mục "Ghi sang Google Sheet" (HH API + HH_SHOP_DIEN) đã bỏ: việc ghi cả 2 sheet
+// nay nằm trong "Tự đọc lại theo Số trang mỗi N phút" (tích Ghi sang Google Sheet).
 
 // ---------- Tab 2: đọc từ Sheet ----------
 
@@ -291,13 +247,40 @@ async function readSheet() {
 
 // ---------- Tự cập nhật 100 yêu cầu mới nhất ----------
 
+function autoLog(text) {
+  const el = $('#auto-log');
+  if (!el) return;
+  el.style.display = 'block';
+  const now = new Date().toLocaleTimeString('vi-VN');
+  el.textContent = `[${now}] ${text}\n` + el.textContent;
+  // Giữ gọn ~40 dòng
+  const lines = el.textContent.split('\n');
+  if (lines.length > 40) el.textContent = lines.slice(0, 40).join('\n');
+}
+
+let lastLoggedAt = 0;
 function showAutoLast(last) {
   const el = $('#auto-last');
   if (!last) { el.textContent = 'Chưa chạy lần nào.'; return; }
   const when = last.at ? new Date(last.at).toLocaleString('vi-VN') : '';
-  el.textContent = last.running ? 'Đang tự cập nhật...'
-    : last.ok ? `Lần gần nhất ${when}: ${last.pages ? last.pages + ' trang, ' : ''}${last.cases} yêu cầu · ${resultText(last)}.`
+  el.textContent = last.running ? '⏳ Đang đọc...'
+    : last.ok ? `Lần gần nhất ${when}: ${last.pages ? last.pages + ' trang, ' : ''}${last.cases} yêu cầu${last.tosheet === false ? ' (không ghi Sheet)' : ' · ' + resultText(last)}.`
     : `Lần gần nhất ${when}: ${last.error}`;
+  // Ghi log mỗi khi có kết quả mới (theo mốc at)
+  if (last.at && last.at !== lastLoggedAt && !last.running) {
+    lastLoggedAt = last.at;
+    if (last.ok) {
+      let extra = '';
+      if (last.tosheet === false) extra = ' · chỉ đọc, không ghi Sheet';
+      else {
+        extra = ` · HH API: ${resultText(last)}`;
+        const sd = last.shopDien;
+        if (sd) extra += sd.error ? ` · HH_SHOP_DIEN lỗi: ${sd.error}` : ` · HH_SHOP_DIEN: thêm ${sd.added || 0}, cập nhật ${sd.updated || 0}`;
+      }
+      autoLog(`✓ Đọc ${last.cases || 0} yêu cầu${extra}`);
+    }
+    else autoLog(`✗ ${last.error}`);
+  }
   // Chưa đọc tay thì bảng tab 1 hiện kết quả lần tự cập nhật gần nhất
   if (!webValues.length && Array.isArray(last.rows) && last.rows.length && !busy) {
     autoRows = last.rows;
@@ -305,10 +288,38 @@ function showAutoLast(last) {
   }
 }
 
+// Đồng hồ đếm ngược tới lần chạy kế
+let countdownTimer = null;
+function tickCountdown() {
+  const el = $('#auto-countdown');
+  if (!el) return;
+  chrome.storage.local.get(['hh_api_auto', 'hh_api_auto_next']).then((s) => {
+    const on = s.hh_api_auto ? s.hh_api_auto.enabled : false;
+    const next = s.hh_api_auto_next || 0;
+    if (!on || !next) { el.textContent = ''; return; }
+    const ms = next - Date.now();
+    if (ms <= 0) { el.textContent = '⏱ Sắp chạy...'; return; }
+    const sec = Math.floor(ms / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    el.textContent = `⏱ Lần kế sau ${mm}:${ss}`;
+  });
+}
+function startCountdown() {
+  if (countdownTimer) clearInterval(countdownTimer);
+  tickCountdown();
+  countdownTimer = setInterval(tickCountdown, 1000);
+}
+
 let autoRows = [];
 async function saveAuto() {
-  await chrome.storage.local.set({ hh_api_auto: { enabled: $('#auto-on').checked, time: $('#auto-time').value || '10:00' } });
-  send({ type: 'HH_API_AUTO_CHECK' });
+  const enabled = $('#auto-on').checked;
+  const min = Math.max(1, parseInt($('#auto-min').value, 10) || 15);
+  const tosheet = $('#auto-tosheet').checked;
+  await chrome.storage.local.set({ hh_api_auto: { enabled, min, tosheet } });
+  autoLog(enabled ? `Bật tự đọc mỗi ${min} phút${tosheet ? ' + ghi Sheet' : ' (chỉ đọc)'}` : 'Tắt tự đọc.');
+  await send({ type: 'HH_API_AUTO_SCHEDULE' });
+  startCountdown();
 }
 
 // ---------- Khởi động ----------
@@ -322,6 +333,8 @@ $('#search').oninput = (e) => { filter[view].q = e.target.value; filter[view].pa
 $('#prev').onclick = () => { filter[view].page--; render(); };
 $('#next').onclick = () => { filter[view].page++; render(); };
 $('#auto-on').onchange = saveAuto;
+$('#auto-min').onchange = saveAuto;
+$('#auto-tosheet').onchange = saveAuto;
 // Tab 2: đọc lại N yêu cầu mới nhất từ Shopee rồi cập nhật Sheet
 $('#btn-top').onclick = async () => {
   const count = parseInt($('#top-count').value, 10);
@@ -335,25 +348,29 @@ $('#btn-top').onclick = async () => {
   setStatus(`✔ Đã đọc ${res.cases} yêu cầu: ${resultText(res)}.`, 'ok');
   await readSheet();
 };
-$('#auto-time').onchange = saveAuto;
 $('#btn-auto-run').onclick = async () => {
   $('#btn-auto-run').disabled = true;
+  autoLog('▶ Chạy ngay...');
   const res = await send({ type: 'HH_API_AUTO_RUN' });
   $('#btn-auto-run').disabled = false;
-  if (!res?.ok) setStatus('Không tự cập nhật được: ' + (res?.error || ''), 'err');
+  if (!res?.ok) { setStatus('Không đọc được: ' + (res?.error || ''), 'err'); autoLog('✗ ' + (res?.error || 'lỗi')); }
+  startCountdown();
 };
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.hh_api_auto_last) showAutoLast(changes.hh_api_auto_last.newValue);
+  if (area === 'local' && changes.hh_api_auto_next) tickCountdown();
 });
 chrome.storage.local.get(['hh_api_auto', 'hh_api_auto_last', 'hh_api_top_count']).then((store) => {
   if (Number(store.hh_api_top_count) >= 1) $('#top-count').value = String(store.hh_api_top_count);
-  const auto = { enabled: true, time: '10:00', ...(store.hh_api_auto || {}) };
+  const auto = { enabled: false, min: 15, tosheet: true, ...(store.hh_api_auto || {}) };
   $('#auto-on').checked = auto.enabled;
-  $('#auto-time').value = auto.time;
+  $('#auto-min').value = auto.min || 15;
+  $('#auto-tosheet').checked = auto.tosheet !== false;
   showAutoLast(store.hh_api_auto_last);
+  startCountdown();
 });
-// Quá giờ mà hôm nay chưa cập nhật thì chạy bù khi mở trang
-send({ type: 'HH_API_AUTO_CHECK' });
+// Mở trang: áp lại lịch tự đọc theo cài đặt đã lưu
+send({ type: 'HH_API_AUTO_SCHEDULE' });
 
 chrome.storage.local.get([...CODE_KEYS, 'hh_api_page_limit']).then((store) => {
   $('#code').value = String(CODE_KEYS.map((k) => store[k]).find((v) => String(v || '').trim()) || '').trim().toUpperCase();

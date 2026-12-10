@@ -6,6 +6,11 @@
   const box = $('#schBox');
   if (!box) return;
   const p2 = (n) => String(n).padStart(2, '0');
+  const imageUrl = (id) => {
+    if (!id) return '';
+    const value = String(id);
+    return value.startsWith('http') ? value : `https://down-vn.img.susercontent.com/file/${value}`;
+  };
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const toSheetTime = (v) => { const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : ''; };
   const defTime = (addMin) => { const t = new Date(Date.now() + addMin * 60e3); return `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}T${p2(t.getHours())}:${p2(t.getMinutes())}`; };
@@ -65,7 +70,8 @@
     $('#schAdd').disabled = true;
     msg.textContent = 'Đang thêm vào lịch…';
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'CSCH_ADD', rows: gians.map((g) => ({ link, gian: g.gian, time: g.time })) });
+      const image = cur.images?.[0] ? imageUrl(cur.images[0]) : '';
+      const res = await chrome.runtime.sendMessage({ type: 'CSCH_ADD', rows: gians.map((g) => ({ link, image, gian: g.gian, time: g.time })) });
       msg.textContent = res?.ok ? `✔ Đã thêm ${res.added} lịch cho SP ${cur.itemId}: ${gians.map((g) => g.gian + ' lúc ' + g.time).join(', ')}` : 'Lỗi: ' + (res?.error || 'không rõ');
       msg.style.color = res?.ok ? '#15803d' : '#dc2626';
     } catch (e) {

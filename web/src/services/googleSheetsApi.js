@@ -86,6 +86,19 @@ export async function fetchSheetDataWithFallback(tabName, onRetryNotice = null) 
     const cacheKey = 'sheet_cache_' + tabName;
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.spreadsheetId}/values/${encodeURIComponent(tabConfig.range)}`;
 
+    // Giống cơ chế của lnktonkho: nếu đã có dữ liệu local thì dùng ngay,
+    // không chờ Google API/retry làm treo giao diện khi quota đang đầy.
+    try {
+        const cachedStr = localStorage.getItem(cacheKey);
+        if (cachedStr) {
+            const cached = JSON.parse(cachedStr);
+            const age = Date.now() - Number(cached?.timestamp || 0);
+            if (Array.isArray(cached?.values) && cached.values.length > 0 && age < 30 * 60 * 1000) {
+                return cached.values;
+            }
+        }
+    } catch (_) { /* bỏ qua cache lỗi */ }
+
     let token = await getAccessToken();
     let res = null;
     let data = null;

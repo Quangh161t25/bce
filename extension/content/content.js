@@ -942,7 +942,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     bulkExcelBtn.textContent = "XLS";
     bulkExcelBtn.style.backgroundColor = "#107c41";
     bulkExcelBtn.style.fontSize = "12px";
-    bulkExcelBtn.addEventListener("click", () => {
+    bulkExcelBtn.addEventListener("click", async () => {
       if (!isOrderListPage()) return;
       
       const checkedCustoms = Array.from(document.querySelectorAll("input.shopee-qlsp-bulk-checkbox:checked"));
@@ -974,7 +974,9 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         clone.querySelectorAll('button, .shopee-qlsp-sku-display, .shopee-qlsp-copy-button, .btn-copy-price, .injected-sku-ct, .tracking-copy-btn, .order-copy-btn').forEach(n => n.remove());
         return clone.textContent.replace(/\s+/g, ' ').trim();
       };
-      
+
+      const skuLookup = await buildExcelSkuLookup();
+
       selectedOrders.forEach(orderContainer => {
         const orderSnEl = orderContainer.querySelector("span.order-sn");
         const orderSn = orderSnEl ? getOrderSnFromText(orderSnEl.textContent) : "";
@@ -994,19 +996,8 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
           const amountEl = itemEl.querySelector("div.item-amount");
           const quantity = getCleanText(amountEl).replace(/[^\d]/g, "") || "1";
           
-          let skuText = "";
-          const varEl = itemEl.querySelector("div.item-description");
-          const nameEl = itemEl.querySelector("div.item-name");
-          let sibling = (varEl || nameEl)?.nextElementSibling;
-          while (sibling) {
-            if (sibling.classList.contains("shopee-qlsp-sku-display")) {
-              skuText = getCleanText(sibling).replace(/^SKU:\s*/i, "");
-              break;
-            }
-            if (sibling.classList.contains("item-name")) break;
-            sibling = sibling.nextElementSibling;
-          }
-          
+          const skuText = excelItemSku(itemEl, getCleanText, skuLookup);
+
           let row = new Array(28).fill("");
           row[0] = orderSn;
           row[5] = trackingText;
@@ -5076,28 +5067,18 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         const priceText = getCleanText(priceEl).replace(/[^\d]/g, '');
 
         const items = orderContainer.querySelectorAll("div.item");
-        
+
         const headers = ["Mã đơn hàng", "Mã Kiện Hàng", "Ngày đặt hàng", "Trạng Thái Đơn Hàng", "Nhận xét từ Người mua", "Mã vận đơn", "Đơn Vị Vận Chuyển", "Phương thức giao hàng", "Loại đơn hàng", "Ngày giao hàng dự kiến", "Ngày gửi hàng", "Thời gian giao hàng", "Trạng thái Trả hàng/Hoàn tiền", "SKU sản phẩm", "Tên sản phẩm", "Cân nặng sản phẩm", "Tổng cân nặng", "Tên kho hàng", "SKU phân loại hàng", "Tên phân loại hàng", "Giá gốc", "Người bán trợ giá", "Được Shopee trợ giá", "Tổng số tiền được người bán trợ giá", "Giá gốc (Y)", "Số lượng", "Số lượng sản phẩm được hoàn trả", "Tổng số tiền Người mua thanh toán"];
-        
+
         const rowsData = [headers];
-        
+        const skuLookup = await buildExcelSkuLookup();
+
         items.forEach(itemEl => {
           const amountEl = itemEl.querySelector("div.item-amount");
           const quantity = getCleanText(amountEl).replace(/[^\d]/g, '') || "1";
-          
-          let skuText = "";
-          const varEl = itemEl.querySelector("div.item-description");
-          const nameEl = itemEl.querySelector("div.item-name");
-          let sibling = (varEl || nameEl)?.nextElementSibling;
-          while (sibling) {
-            if (sibling.classList.contains("shopee-qlsp-sku-display")) {
-              skuText = getCleanText(sibling).replace(/^SKU:\s*/i, '');
-              break;
-            }
-            if (sibling.classList.contains("item-name")) break;
-            sibling = sibling.nextElementSibling;
-          }
-          
+
+          const skuText = excelItemSku(itemEl, getCleanText, skuLookup);
+
           let row = new Array(28).fill("");
           row[0] = orderSn; // A
           row[5] = trackingText; // F
@@ -5508,6 +5489,122 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
           });
       }
       return globalSpShopeePromise;
+  }
+
+  // Tạo hàm tra SKU từ sheet SP_SHOPEE theo Tên SP + Tên phân loại (dùng cho xuất Excel,
+  // để Excel vẫn có SKU kể cả khi badge .shopee-qlsp-sku-display chưa được chèn trên trang).
+  async function buildExcelSkuLookup() {
+    const data = await getSpShopeeDataList();
+    const res = await new Promise(r => chrome.storage.local.get(["maGian", "dhHoanTextValue"], r));
+    const maGian = (res.maGian || res.dhHoanTextValue || "").trim().toLowerCase();
+    const sheetHeaders = Array.isArray(data[0]) ? data[0].map(v => normalizeText(String(v || "")).toLowerCase()) : [];
+    const findSheetCol = (names, fallback) => {
+      const i = sheetHeaders.findIndex(h => names.some(n => h === n || h.includes(n)));
+      return i >= 0 ? i : fallback;
+    };
+    const nameCol = findSheetCol(["ten san pham", "tên sản phẩm", "ten sp", "tên sp", "product name"], 1);
+    const variationCol = findSheetCol(["ten phan loai", "tên phân loại", "phan loai", "phân loại", "variation"], 3);
+    const productSkuCol = findSheetCol(["sku san pham", "sku sản phẩm"], 4);
+    const skuCol = findSheetCol(["sku phan loai", "sku phân loại", "sku", "ma sku", "mã sku"], 5);
+    const gianCol = findSheetCol(["ma gian", "mã gian", "gian", "shop code"], 11);
+
+    return (itemNameClean, varText) => {
+      if (!itemNameClean) return "";
+      const cleanItemVar = normalizeText(varText || "").toLowerCase()
+        .replace(/^(?:variation|phân loại hàng|phân loại)\s*:\s*/i, "").trim();
+      let matchedSku = null;
+      const gianPasses = maGian ? [maGian, null] : [null];
+      for (const curGianFilter of gianPasses) {
+        if (matchedSku) break;
+        for (const row of data) {
+          const sheetName = String(row[nameCol] || "").trim();
+          const sheetVar = String(row[variationCol] || "").trim();
+          const sheetProductSku = String(row[productSkuCol] || "").trim();
+          const sheetSku = String(row[skuCol] || "").trim() || sheetProductSku;
+          const isFallbackProductSku = !String(row[skuCol] || "").trim() && !!sheetProductSku;
+          const sheetGian = String(row[gianCol] || "").trim().toLowerCase();
+          if (!sheetName || !sheetSku) continue;
+          if (curGianFilter && sheetGian && sheetGian !== curGianFilter) continue;
+          if (!isShopeeProductNameMatch(sheetName, itemNameClean)) continue;
+          const normSheetVar = normalizeText(sheetVar).toLowerCase();
+          let isVarMatch = false;
+          if (isFallbackProductSku || (!normSheetVar && !cleanItemVar)) isVarMatch = true;
+          else if (normSheetVar && cleanItemVar) {
+            if (normSheetVar === cleanItemVar || cleanItemVar.includes(normSheetVar) || normSheetVar.includes(cleanItemVar)) isVarMatch = true;
+          }
+          if (isVarMatch) { matchedSku = sheetSku; break; }
+        }
+      }
+      return matchedSku || "";
+    };
+  }
+
+  // Lấy SKU của 1 item: ưu tiên badge đã chèn, nếu trống thì tra sheet qua lookup
+  // Trích "mã SKU" (vd X013-TU-00-GDD) từ 1 chuỗi bất kỳ (bỏ product-id thuần số và tên SP)
+  function extractSkuCode(text) {
+    const m = String(text || "").match(/[A-Z0-9]{2,}(?:-[A-Z0-9]{2,}){2,}/);
+    return m ? m[0] : "";
+  }
+
+  // Lấy giá trị ô "Cột S" (khung tài chính order-list-finance.js) khớp với item này.
+  // Đây là nguồn ƯU TIÊN vì người dùng sửa SKU ở đó để ghi vào cột S Excel.
+  function excelFinanceColS(itemEl, baseCode) {
+    let fin = null, node = itemEl;
+    for (let i = 0; i < 12 && node; i++) {
+      fin = node.querySelector && node.querySelector(".qlsp-finance-sku");
+      if (fin) break;
+      node = node.parentElement;
+    }
+    if (!fin) return "";
+    const tags = Array.from(fin.querySelectorAll(".qlsp-finance-sku-item"));
+    if (!tags.length) return "";
+    // Chỉ 1 SKU trong đơn -> dùng luôn giá trị ô đó
+    if (tags.length === 1) {
+      const inp = tags[0].querySelector(".qlsp-sku-input");
+      return inp ? (inp.value || "").trim() : "";
+    }
+    // Nhiều SKU -> khớp theo mã code
+    for (const tag of tags) {
+      const b = tag.querySelector("b");
+      const inp = tag.querySelector(".qlsp-sku-input");
+      if (!b || !inp) continue;
+      const orig = (b.textContent || "").replace(/^SKU:\s*/i, "").trim();
+      const origCode = extractSkuCode(orig) || orig;
+      if (baseCode && (origCode === baseCode || orig.startsWith(baseCode) || origCode.startsWith(baseCode))) {
+        return (inp.value || "").trim();
+      }
+    }
+    return "";
+  }
+
+  function excelItemSku(itemEl, getCleanText, lookup) {
+    let skuText = "";
+    const varEl = itemEl.querySelector("div.item-description, [class*='item-description']");
+    const nameEl = itemEl.querySelector("div.item-name, [class*='item-name']");
+    let sibling = (varEl || nameEl) ? (varEl || nameEl).nextElementSibling : null;
+    while (sibling) {
+      if (sibling.classList && sibling.classList.contains("shopee-qlsp-sku-display")) {
+        skuText = getCleanText(sibling).replace(/^SKU:\s*/i, ""); break;
+      }
+      if (sibling.classList && sibling.classList.contains("item-name")) break;
+      sibling = sibling.nextElementSibling;
+    }
+    if (!skuText) {
+      let disp = itemEl.querySelector(".shopee-qlsp-sku-display, [class*='sku-display']");
+      if (!disp && itemEl.parentElement) disp = itemEl.parentElement.querySelector(".shopee-qlsp-sku-display, [class*='sku-display']");
+      if (disp) skuText = getCleanText(disp).replace(/^SKU:\s*/i, "");
+    }
+    // Nguồn: SKU nằm trong ngoặc [...] của phần Variation (vd "Variation: nồi [X013-TU-00-GDD]")
+    if (!skuText && varEl) skuText = extractSkuCode(getCleanText(varEl));
+    if (!skuText && typeof lookup === "function") {
+      const nameClean = nameEl ? getCleanText(nameEl) : "";
+      const varClean = varEl ? getCleanText(varEl) : "";
+      skuText = lookup(nameClean, varClean);
+    }
+    // ƯU TIÊN CAO NHẤT: nếu người dùng đã sửa ô "Cột S" trên khung tài chính thì dùng giá trị đó
+    const colS = excelFinanceColS(itemEl, extractSkuCode(skuText) || skuText);
+    if (colS) skuText = colS;
+    return skuText;
   }
 
   let globalCaiDatPromise = null;
@@ -6133,6 +6230,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
           <td class="km-c-sku" style="padding:6px 4px;min-width:190px;white-space:nowrap"><span class="km-v">${esc(mo.sku) || "—"}</span> <button class="km-e" data-f="sku" title="Sửa SKU">✏️</button></td>
           <td style="padding:6px 4px;text-align:right;color:#555">${kmFmt(mo.price)}</td>
           <td class="km-c-km" style="padding:6px 4px;text-align:right"><span class="km-v">${mo.promo ? kmFmt(mo.promo) : "—"}</span> <button class="km-e" data-f="km" title="Sửa Giá KM">✏️</button></td>
+          <td class="km-c-pct" style="padding:6px 4px;text-align:center;white-space:nowrap"><input class="km-pct-col" type="number" min="1" max="99" placeholder="%" value="${mo.promo && mo.price ? Math.round((1 - mo.promo / mo.price) * 100) : ""}" style="width:52px;padding:2px 5px;border:1px solid #16a34a;border-radius:4px;font-size:12px;text-align:right"> <button class="km-pct-apply" title="Áp dụng % → lưu Giá KM = Giá gốc × (1 − %)" style="border:none;background:#16a34a;color:#fff;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:12px">OK</button></td>
           <td class="km-c-stock" style="padding:6px 4px;text-align:right;white-space:nowrap">${stockCellHtml(mo)}</td>
         </tr>`;
       }).join("");
@@ -6141,7 +6239,7 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         <table style="width:100%;border-collapse:collapse">
           <thead><tr style="text-align:left;color:#888;font-size:11px;border-bottom:2px solid #eee">
             <th style="padding:4px">Ảnh</th><th style="padding:4px">Tên phân loại</th><th style="padding:4px;min-width:190px">SKU phân loại</th>
-            <th style="padding:4px;text-align:right">Giá</th><th style="padding:4px;text-align:right">Giá KM</th><th style="padding:4px;text-align:right">Tồn kho</th>
+            <th style="padding:4px;text-align:right">Giá</th><th style="padding:4px;text-align:right">Giá KM</th><th style="padding:4px;text-align:center">Giảm %</th><th style="padding:4px;text-align:right">Tồn kho</th>
           </tr></thead><tbody>${rows}</tbody></table>
         <div class="km-msg" style="margin-top:10px;font-size:12px;min-height:16px"></div>`;
       const promoInputEl = body.querySelector(".km-promo");
@@ -6180,6 +6278,48 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         } finally { qs.disabled = false; qs.textContent = old; }
       });
 
+      // Cột "Giảm %": gõ % rồi bấm OK (hoặc Enter) -> tính Giá KM = Giá gốc × (1 − %) rồi lưu
+      async function savePctRow(tr) {
+        const mid = Number(tr.dataset.mid);
+        const mo = models.find((x) => x.modelId === mid);
+        const inp = tr.querySelector(".km-pct-col");
+        const msg = body.querySelector(".km-msg");
+        if (!mo || !inp) return;
+        const pct = parseFloat(inp.value);
+        if (!(isFinite(pct) && pct > 0 && pct < 100)) { msg.style.color = "#dc2626"; msg.textContent = "Nhập % giảm trong khoảng 1–99"; return; }
+        if (!(mo.price > 0)) { msg.style.color = "#dc2626"; msg.textContent = "Không có giá gốc để tính"; return; }
+        const newPrice = Math.round(mo.price * (1 - pct / 100));
+        const promoInput = Number(body.querySelector(".km-promo").value.trim()) || 0;
+        const kmCell = tr.querySelector(".km-c-km .km-v");
+        const applyBtn = tr.querySelector(".km-pct-apply");
+        if (applyBtn) applyBtn.disabled = true;
+        msg.style.color = "#ea580c"; msg.textContent = "Đang lưu Giá KM…";
+        try {
+          const r = await kmUpdatePrice(itemId, mid, newPrice, mo.price, promoInput);
+          mo.promo = r.price;
+          if (kmCell) kmCell.textContent = kmFmt(r.price);
+          localStorage.setItem("km_promo_id", String(r.promotionId));
+          body.querySelector(".km-promo").value = String(r.promotionId);
+          msg.style.color = "#0f8a59"; msg.textContent = `✔ Giảm ${pct}% → ${kmFmt(r.price)} (chương trình ${r.promotionId})`;
+        } catch (err) {
+          console.error("[km.pct] LỖI:", err.response || err);
+          msg.style.color = "#dc2626";
+          msg.textContent = "Lỗi: " + (err.needPromotionId ? "SP chưa trong KM — dán Mã chương trình ở trên rồi thử lại." : (err.message || err));
+        } finally { if (applyBtn) applyBtn.disabled = false; }
+      }
+      body.addEventListener("click", (ev) => {
+        const ap = ev.target.closest(".km-pct-apply");
+        if (!ap) return;
+        ev.preventDefault();
+        const tr = ap.closest("tr");
+        if (tr) savePctRow(tr);
+      });
+      body.addEventListener("keydown", (ev) => {
+        const inp = ev.target.closest(".km-pct-col");
+        if (!inp) return;
+        if (ev.key === "Enter") { ev.preventDefault(); const tr = inp.closest("tr"); if (tr) savePctRow(tr); }
+      });
+
       body.addEventListener("click", (ev) => {
         const btn = ev.target.closest(".km-e");
         if (!btn) return;
@@ -6201,6 +6341,24 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         inp.style.cssText = `width:${wide ? 170 : 88}px;padding:2px 5px;border:1px solid #ea580c;border-radius:4px;font-size:12px`;
         if (field !== "sku") inp.type = "number";
         else { inp.setAttribute("autocomplete", "off"); inp.classList.add("qlsp-sku-input"); } // gợi ý SKU dùng chung module Sao chép SP (sku-suggest.js)
+        // Giá KM: thêm ô "% giảm" để tự tính giá từ giá gốc
+        let pctInp = null;
+        if (field === "km") {
+          pctInp = document.createElement("input");
+          pctInp.type = "number"; pctInp.className = "km-pct"; pctInp.placeholder = "% giảm";
+          pctInp.title = "Nhập % giảm → tự tính Giá KM = Giá gốc × (1 − %)";
+          pctInp.style.cssText = "width:70px;margin-left:5px;padding:2px 5px;border:1px solid #16a34a;border-radius:4px;font-size:12px";
+          const calcFromPct = () => {
+            const pct = parseFloat(pctInp.value);
+            if (isFinite(pct) && pct > 0 && pct < 100 && mo.price > 0) {
+              inp.value = String(Math.round(mo.price * (1 - pct / 100)));
+            }
+          };
+          pctInp.addEventListener("input", calcFromPct);
+          pctInp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } else if (e.key === "Escape") cancel(); });
+          // Khi gõ giá trực tiếp thì xoá % để không gây nhầm
+          inp.addEventListener("input", () => { pctInp.value = ""; });
+        }
         // Nút Lưu (✔) và Huỷ (✕) cạnh ô sửa
         const okBtn = document.createElement("button");
         okBtn.type = "button"; okBtn.textContent = "✔ Lưu"; okBtn.title = "Lưu";
@@ -6210,10 +6368,11 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
         noBtn.style.cssText = "margin-left:3px;border:1px solid #ddd;background:#f3f4f6;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:12px";
         span.style.display = "none";
         btn.style.display = "none";
-        scope.append(inp, okBtn, noBtn);
+        if (pctInp) scope.append(inp, pctInp, okBtn, noBtn);
+        else scope.append(inp, okBtn, noBtn);
         inp.focus(); inp.select();
         const msg = body.querySelector(".km-msg");
-        const cleanup = () => { inp._kmDd?.remove(); inp.remove(); okBtn.remove(); noBtn.remove(); };
+        const cleanup = () => { inp._kmDd?.remove(); inp.remove(); if (pctInp) pctInp.remove(); okBtn.remove(); noBtn.remove(); };
         const restore = (v) => { span.textContent = v; span.style.display = ""; btn.style.display = ""; cleanup(); };
         const cancel = () => { span.style.display = ""; btn.style.display = ""; cleanup(); };
         const save = async () => {
@@ -11256,6 +11415,88 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       return true;
     }
 
+    if (message?.action === "SHOPEE_FETCH_RETURN_LIST" || message?.type === "SHOPEE_FETCH_RETURN_LIST") {
+      (async () => {
+        try {
+          const { beginTime = null, endTime = null } = message;
+          const cds = (document.cookie.match(/(?:^|;\s*)SPC_CDS=([^;]+)/) || [])[1] || "";
+          const LIST_PATH = "/api/v4/seller_center/return/return_list/get_exceptional_case_list";
+          const PAGE_SIZE = 40;
+          const MAX_PAGES = 200;
+          const baseBody = {
+            language: "vi", is_reverse_sorting_order: false, page_number: 1, page_size: PAGE_SIZE,
+            keyword: null, pending_action: null, request_solution: null,
+            forward_logistics_statuses: [], reverse_logistics_statuses: [], return_reasons: [],
+            create_time_range: { lower_value: null, upper_value: null },
+            compensation_amount_option: null, advanced_fulfilment_option: null, seller_request_statuses: [],
+            validation_type_option: null, request_adjusted: null,
+            refund_amount_range: { lower_value: null, upper_value: null },
+            invoice_statuses: null, fulfilled_by_shopee_option: null,
+            flow_tab: 1, case_tab: 0, sorting_field: 1,
+            key_action_due_time_range: { lower_value: null, upper_value: null },
+            platform_type: "sc"
+          };
+
+          // Lấy mốc thời gian "Đã giao hàng" của chiều giao (forward) cho 1 case
+          function forwardDeliveredTs(c) {
+            const fwd = c.forward_logistics_info || {};
+            const statusText = String(fwd.aggregated_logistics_status_text || "").toLowerCase();
+            const delivered = statusText.includes("đã giao") || statusText.includes("da giao");
+            // 1) Tìm chuỗi "Đã giao hàng ngày DD-MM-YYYY" trong mọi giá trị text của fwd
+            try {
+              const flat = JSON.stringify(fwd);
+              const m = flat.match(/giao hàng ngày\s*(\d{1,2})[-/](\d{1,2})[-/](\d{4})/i) || flat.match(/(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+              if (delivered && m) {
+                return Math.floor(new Date(+m[3], +m[2] - 1, +m[1], 12, 0, 0).getTime() / 1000);
+              }
+            } catch (e) {}
+            // 2) Các field timestamp khả dĩ
+            const cand = fwd.delivered_time || fwd.actual_delivery_time || fwd.delivery_time ||
+                         (delivered ? fwd.latest_logistics_status_update_time : 0);
+            const n = Number(cand) || 0;
+            return delivered ? n : 0;
+          }
+
+          const seen = new Set();
+          const cases = [];
+          let sample = null;
+          for (let page = 1; page <= MAX_PAGES; page++) {
+            const url = `${LIST_PATH}?SPC_CDS=${encodeURIComponent(cds)}&SPC_CDS_VER=2`;
+            const res = await fetch(url, {
+              method: "POST", credentials: "include",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ ...baseBody, page_number: page })
+            });
+            if (!res.ok) { if (page === 1) throw new Error(`HTTP ${res.status}`); break; }
+            const json = await res.json();
+            const data = json && json.data ? json.data : {};
+            const list = data.exceptional_case_list || [];
+            for (const c of list) {
+              const id = String(c.entity_id_str || c.return_sn || c.order_sn || `${c.entity_type}-${c.return_id || c.order_id}`);
+              if (seen.has(id)) continue;
+              seen.add(id);
+              if (!sample && c.entity_type === 2 && c.forward_logistics_info) {
+                try { sample = JSON.stringify(c.forward_logistics_info).slice(0, 1500); } catch (e) {}
+              }
+              cases.push({ type: c.entity_type, deliveredTs: forwardDeliveredTs(c) });
+            }
+            if (list.length < PAGE_SIZE || (data.pagination_info && data.pagination_info.has_more === false)) break;
+            await new Promise(r => setTimeout(r, 150));
+          }
+
+          const inRange = (ts) => ts && (!beginTime || ts >= beginTime) && (!endTime || ts <= endTime);
+          const returns = cases.filter(c => c.type === 2 && inRange(c.deliveredTs)).length;
+          const cancels = cases.filter(c => c.type === 1).length;
+          const failed = cases.filter(c => c.type === 3).length;
+          const returnsAll = cases.filter(c => c.type === 2).length;
+          sendResponse({ ok: true, total: cases.length, returns, returnsAll, cancels, failed, scanned: cases.length, sample });
+        } catch (err) {
+          sendResponse({ ok: false, error: err.message });
+        }
+      })();
+      return true;
+    }
+
     if (message?.type) {
       return false;
     }
@@ -12421,7 +12662,10 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     if (productsCount === 0) return;
 
     const incomeRawText = currentFinalValueElement.innerText || '';
-    const incomeValueParsed = parseInt(incomeRawText.replace(/[^0-9]/g, '')) || 0;
+    // Giữ dấu âm: "Số tiền cuối cùng" có thể là số âm (vd -₫3.390)
+    const incomeNeg = /[-−]/.test(incomeRawText);
+    const incomeValueParsed = ((parseInt(incomeRawText.replace(/[^0-9]/g, ''), 10) || 0)) * (incomeNeg ? -1 : 1);
+    // Lợi nhuận = Số tiền cuối cùng − Tổng vốn
     const loiNhuan = incomeValueParsed - totalGiaBan;
 
     const container = document.createElement('div');
@@ -13771,6 +14015,82 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
     }
   }
 
+  // Chọn 1 option trong dropdown "Sắp xếp theo" của Shopee bằng matcher text
+  async function clickReturnSortOption(matcher) {
+    const sortBtn = document.querySelector('.sort-button, button.sort-button, [class*="sort-button"]');
+    if (!sortBtn) return false;
+    const fire = (el) => {
+      if (!el) return;
+      ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach((type) => {
+        try { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, buttons: 1 })); } catch (e) {}
+      });
+      if (typeof el.click === 'function') { try { el.click(); } catch (e) {} }
+    };
+    fire(sortBtn);
+    await new Promise((r) => setTimeout(r, 350));
+    const items = Array.from(document.querySelectorAll(
+      '.eds-dropdown-menu__item, .eds-dropdown-item, .sort-dropdown li, .eds-popper li, [class*="dropdown-menu"] li, [role="menuitem"], [role="option"], li'
+    ));
+    const opt = items.find((el) => {
+      const t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      return matcher(t);
+    });
+    if (opt) { fire(opt); return true; }
+    try { document.body.click(); } catch (e) {}
+    return false;
+  }
+
+  // Thay dropdown "Sắp xếp theo" bằng hàng nút bấm nhanh
+  function renderReturnSortButtons() {
+    const href = (window.location.href || "").toLowerCase();
+    if (!href.includes('/portal/sale/returnrefundcancel') && !href.includes('/portal/sale/return')) return;
+    if (document.getElementById("qlsp-return-sort-btns")) return;
+
+    const sortBtn = document.querySelector('.sort-button, button.sort-button, [class*="sort-button"]');
+    if (!sortBtn || !sortBtn.parentElement) return;
+
+    const SORT_OPTS = [
+      { label: "Ngày đến hạn ↓", title: "Ngày đến hạn (Mới - Cũ)", match: (t) => t.includes('đến hạn') && t.includes('mới - cũ') },
+      { label: "Ngày đến hạn ↑", title: "Ngày đến hạn (Cũ - Mới)", match: (t) => t.includes('đến hạn') && t.includes('cũ - mới') },
+      { label: "Ngày yêu cầu ↓", title: "Ngày yêu cầu (Mới - Cũ)", match: (t) => t.includes('yêu cầu') && t.includes('mới - cũ') },
+      { label: "Ngày yêu cầu ↑", title: "Ngày yêu cầu (Cũ - Mới)", match: (t) => t.includes('yêu cầu') && t.includes('cũ - mới') },
+      { label: "Tiền hoàn ↓", title: "Số tiền hoàn (Cao - Thấp)", match: (t) => t.includes('hoàn') && t.includes('cao - thấp') },
+      { label: "Tiền hoàn ↑", title: "Số tiền hoàn (Thấp - Cao)", match: (t) => t.includes('hoàn') && t.includes('thấp - cao') },
+    ];
+
+    const wrap = document.createElement("div");
+    wrap.id = "qlsp-return-sort-btns";
+    wrap.style.cssText = "display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin-right:10px;vertical-align:middle;";
+
+    const btns = [];
+    const setActive = (activeBtn) => {
+      btns.forEach((b) => {
+        const on = b === activeBtn;
+        b.style.background = on ? "#ee4d2d" : "#ffffff";
+        b.style.color = on ? "#ffffff" : "#ee4d2d";
+        b.style.borderColor = "#ee4d2d";
+      });
+    };
+
+    SORT_OPTS.forEach((opt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = opt.label;
+      b.title = "Sắp xếp theo " + opt.title;
+      b.style.cssText = "padding:4px 10px;background:#ffffff;color:#ee4d2d;border:1px solid #ee4d2d;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;line-height:1.3;white-space:nowrap;transition:all .15s;";
+      b.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setActive(b);
+        await clickReturnSortOption(opt.match);
+      });
+      btns.push(b);
+      wrap.appendChild(b);
+    });
+
+    sortBtn.parentElement.insertBefore(wrap, sortBtn);
+  }
+
 
 
   function ensureReturnListCompactStyles() {
@@ -14046,6 +14366,20 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       }
       container.appendChild(btnCopy);
 
+      // Nút copy riêng Mã vận đơn chiều giao hàng (SPXVN...) ở cột "Vận chuyển chiều giao hàng"
+      const btnCopyMvd = createActionBtn("📋 Copy MVD", "#0ea5e9", () => {
+        const d = extractFullReturnOrderDetails(orderIdEl) || {};
+        const mvd = (d.forwardTracking || d.returnTracking || "").trim();
+        if (!mvd) { btnCopyMvd.textContent = "Không có MVD"; setTimeout(() => { btnCopyMvd.textContent = "📋 Copy MVD"; }, 1500); return; }
+        const done = () => { btnCopyMvd.textContent = "Copied!"; setTimeout(() => { btnCopyMvd.textContent = "📋 Copy MVD"; }, 1500); };
+        const fallback = () => { const ta = document.createElement("textarea"); ta.value = mvd; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); done(); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(mvd).then(done).catch(fallback);
+        } else { fallback(); }
+      });
+      btnCopyMvd.title = "Copy mã vận đơn chiều giao hàng (SPXVN...)";
+      container.appendChild(btnCopyMvd);
+
       const btnTra = createActionBtn("Trả", "#64748b", () => handleDhHoanAction("Trả", orderIdEl, btnTra));
       container.appendChild(btnTra);
 
@@ -14115,7 +14449,8 @@ Chúc anh/chị có một ngày thật vui vẻ, nhiều năng lượng và tố
       }
     
 
-    renderTopHhShopDienButton();}
+    renderTopHhShopDienButton();
+    renderReturnSortButtons();}
   }
 
   window.setTimeout(refreshVisibleProductGallery, 1200);
@@ -18617,6 +18952,7 @@ async function extractProductDataAndSave() {
     const multiContainers = Array.from(document.querySelectorAll('.two-tier-multi-warehouse-stock, .multi-warehouse-stock-input, .two-tier-stock, [class*="multi-warehouse-stock"]'));
     
     multiContainers.forEach(container => {
+      if (container.closest('.shopee-qlsp-km-overlay')) return; // bỏ qua popup "Sửa KM" của extension
       if (container.querySelector('.shopee-qlsp-inline-fill-stock-1000')) return;
 
       const input = container.querySelector('input');
@@ -18671,6 +19007,7 @@ async function extractProductDataAndSave() {
     
     rows.forEach(row => {
       if (row.closest('.multi-warehouse-stock-edit')) return;
+      if (row.closest('.shopee-qlsp-km-overlay')) return; // bỏ qua bảng trong popup "Sửa KM" của extension
 
       const cells = Array.from(row.querySelectorAll('td, .eds-table__cell'));
       if (cells.length === 0) return;

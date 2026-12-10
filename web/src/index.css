@@ -26,7 +26,8 @@
             transition: grid-template-columns 0.2s;
         }
 
-        body.sidebar-collapsed .app-shell {
+        body.sidebar-collapsed .app-shell,
+        .app-shell.sidebar-collapsed{
             grid-template-columns: 72px minmax(0, 1fr);
         }
 
@@ -214,11 +215,14 @@
         }
 
         body.sidebar-collapsed .brand h1,
-        body.sidebar-collapsed .tab span {
+        .app-shell.sidebar-collapsed .brand h1,
+        body.sidebar-collapsed .tab span,
+        .app-shell.sidebar-collapsed .tab span{
             display: none;
         }
 
-        body.sidebar-collapsed .sidebar-header {
+        body.sidebar-collapsed .sidebar-header,
+        .app-shell.sidebar-collapsed .sidebar-header{
             justify-content: center;
             flex-wrap: wrap;
         }
@@ -559,7 +563,8 @@
             background: #f1f5f9;
         }
 
-        body.sidebar-collapsed .tab {
+        body.sidebar-collapsed .tab,
+        .app-shell.sidebar-collapsed .tab{
             justify-content: center;
             padding: 10px;
         }
@@ -653,7 +658,7 @@
             transition: left 0.2s ease;
         }
 
-        body.sidebar-collapsed .modal-mask {
+        body.sidebar-collapsed .modal-mask{
             left: 64px;
         }
 
@@ -711,7 +716,7 @@
             grid-column: 1 / -1;
         }
 
-        body.sidebar-collapsed .modal {
+        body.sidebar-collapsed .modal{
             width: 100%;
         }
 
@@ -1069,7 +1074,8 @@
             overflow: auto;
         }
 
-        body.sidebar-collapsed .order-detail-modal {
+        body.sidebar-collapsed .order-detail-modal,
+        .app-shell.sidebar-collapsed .order-detail-modal{
             width: calc(100vw - 112px);
         }
 
@@ -1304,7 +1310,7 @@
             border-top: 1px solid var(--border);
         }
 
-        body.sidebar-collapsed .modal-mask.side-panel-mask .modal {
+        body.sidebar-collapsed .modal-mask.side-panel-mask .modal{
             width: calc(100vw - 72px);
         }
 
